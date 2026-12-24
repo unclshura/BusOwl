@@ -16,13 +16,13 @@ flowchart LR
 
     Browser -->|"same-origin API, PWA assets"| Api
     Browser -->|"map style and tiles"| Tiles
-    Browser -->|"save/load favourites"| Storage
-    Api -->|"route search and route sequences"| Tfl
+    Browser -->|"save/load favourites and home area"| Storage
+    Api -->|"route search, stop search and route sequences"| Tfl
     Api -->|"server-side authenticated vehicle feed"| Bods
     Secret -->|"Bods__ApiKey"| Api
 ```
 
-The browser never calls BODS directly and never receives the BODS API key. The browser does request map styles/tiles from OpenFreeMap. The route and bus data are rendered on the map with locally bundled MapLibre GL JS.
+The browser never calls BODS directly and never receives the BODS API key. The browser does request map styles/tiles from OpenFreeMap and sends current/home coordinates to the same-origin API for home matching; the API does not persist them. The route and bus data are rendered on the map with locally bundled MapLibre GL JS.
 
 ## Projects and dependencies
 
@@ -44,8 +44,8 @@ flowchart TD
     DomainTests --> Domain
 ```
 
-- **Client** contains the Blazor pages and browser-facing services for route search, live vehicles, local favourites, geolocation and JavaScript map interop.
-- **API** registers provider clients, in-memory caches and live-vehicle services; maps HTTP endpoints; and serves the published PWA assets from `wwwroot`.
+- **Client** contains the Blazor pages and browser-facing services for route search, live vehicles, home stop/route requests, local favourites/home storage, geolocation and JavaScript map interop.
+- **API** registers provider clients, in-memory caches, live-vehicle and home route-matching services; maps HTTP endpoints; and serves the published PWA assets from `wwwroot`.
 - **Contracts** contains route, stop, geometry and live-vehicle DTOs exchanged between the client and API.
 - **Domain** contains service abstractions and small domain rules. It does not own provider HTTP or browser behavior.
 - **Tests** use deterministic fixtures and mocked HTTP; automated tests do not depend on live transport services.
@@ -75,11 +75,19 @@ The route ID is validated before provider requests. Provider responses are parse
 
 Vehicle positions are BODS GPS observations, not TfL arrival-prediction coordinates. The map animates marker movement between snapshots and indicates stale vehicles; a failure to refresh is surfaced in the status overlay.
 
+### Home area and routes towards home
+
+1. The first favourite button is dedicated to home. The user opens the home setup panel, taps the map or uses the current location to choose a centre, and adjusts a 25–1000 m radius. The client calls `GET /api/stops?lat=...&lon=...&radius=...`, which queries TfL StopPoint for bus stops within the radius and returns stop names, coordinates, distances and line IDs. Saving persists the home centre, radius and extracted stops in browser `localStorage`; the server does not store home locations.
+2. Selecting the home favourite enters home mode. The client requests the current device position, then calls `GET /api/home?lat=...&lon=...&radius=100&homeLat=...&homeLon=...&homeRadius=...`.
+3. `HomeRouteService` fetches stops around the current location and the saved home centre, intersects their TfL line IDs, and loads the matched route details. Only route variants whose ordered stop sequence contains an exact home stop ID are kept.
+4. For each kept route variant, the API obtains the live BODS vehicle feed for that route/direction. A vehicle is included when its nearest route stop is at or before the last home stop sequence on that variant, so buses approaching the home stops are shown and buses beyond home are omitted. Duplicate route/vehicle records are collapsed. Feed or route lookup failures are reported through the response flags/message rather than fabricated positions.
+5. The client passes the matched route geometry, home/current radius circles, home stops and included vehicles to MapLibre, and refreshes the home view on the same 15-second polling cycle. Fit-to-map uses the combined home bounds.
+
 ### Browser-only behavior
 
-- Five route/direction favourites are saved in browser `localStorage`; they are not synchronized to a server or account.
-- At startup, the client tries saved favourites in slot order and opens the first route/direction TfL can provide. If none are available, it loads Route 1 in London.
-- The current device location is requested only after the user activates the location control. The location is used to centre the map and is not sent to the API.
+- Four route/direction favourites plus the home area are saved in browser `localStorage`; they are not synchronized to a server or account.
+- At startup, the client tries saved route favourites in slot order and opens the first route/direction TfL can provide. If none are available, it loads Route 1 in London.
+- The current device location is requested after the user activates the location control, and in home mode on activation and on each 15-second refresh. The coordinates are used to centre the map and to request `/api/home` stop/route matching; they are not persisted on the server.
 - The map library and its worker are served from bundled static assets. Map styles and tiles are fetched from OpenFreeMap.
 - The client includes a PWA manifest and service worker. Offline support for third-party map tiles and live API data is not guaranteed.
 
@@ -90,6 +98,8 @@ Vehicle positions are BODS GPS observations, not TfL arrival-prediction coordina
 | `GET` | `/api/routes?query={query}` | Search TfL bus routes |
 | `GET` | `/api/routes/{routeId}` | Get route variants, stops and geometry |
 | `GET` | `/api/vehicles/{routeId}/{variantId}` | Get current live vehicle feed for `inbound` or `outbound`; supports ETag/304 |
+| `GET` | `/api/stops?lat={lat}&lon={lon}&radius={m}` | Search TfL bus stops within a radius (25–1000 m) |
+| `GET` | `/api/home?lat={lat}&lon={lon}&radius={m}&homeLat={lat}&homeLon={lon}&homeRadius={m}` | Match routes between the current area and home stops and return matched geometry and vehicles towards home |
 | `GET` | `/health/live` | Liveness probe |
 | `GET` | `/health/ready` | Readiness probe |
 
@@ -106,7 +116,7 @@ Route catalogue and live-feed caches are process-local. With multiple API replic
 ## Boundaries and current non-goals
 
 - No application accounts, authentication, Google OAuth or server-side user data are implemented.
-- No nearest-stop selection, arrival predictions, or prediction-based bus ordering are implemented.
+- No arrival predictions or prediction-based bus ordering are implemented; home mode matches TfL stop membership and uses geometric proximity to the ordered route stops to decide whether a bus is before home.
 - Availability and freshness depend on external TfL/BODS services, browser connectivity and permissions, and map tile delivery.
 - A route without current valid BODS records can correctly have no bus markers; the client does not generate substitute positions.
 - Production ingress, certificate, cluster Secret wiring, and browser/device-specific behavior are deployment concerns; consult [`doc\progress.md`](doc/progress.md) for what has and has not been verified.

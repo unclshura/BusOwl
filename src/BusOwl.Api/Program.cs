@@ -28,9 +28,16 @@ builder.Services.AddHttpClient<IRouteCatalogClient, TflRouteCatalogClient>(clien
         client.Timeout = TimeSpan.FromSeconds(10);
     })
     .RemoveAllLoggers();
+builder.Services.AddHttpClient<IStopCatalogClient, TflStopCatalogClient>(client =>
+    {
+        client.BaseAddress = new Uri("https://api.tfl.gov.uk/");
+        client.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .RemoveAllLoggers();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IBodsVehicleFeedClient, BodsSiriClient>();
 builder.Services.AddSingleton<ILiveVehicleService, BodsLiveVehicleService>();
+builder.Services.AddScoped<IHomeRouteService, HomeRouteService>();
 
 var app = builder.Build();
 
@@ -137,6 +144,74 @@ app.MapGet(
         }
 
         return Results.Ok(feed);
+    });
+
+app.MapGet(
+    "/api/stops",
+    async (
+        double? lat,
+        double? lon,
+        int? radius,
+        IStopCatalogClient stopCatalog,
+        CancellationToken cancellationToken) =>
+    {
+        if (lat is not { } latitude ||
+            lon is not { } longitude ||
+            radius is not { } radiusMeters ||
+            !HomeAreaRules.IsValidCoordinate(latitude, longitude) ||
+            !HomeAreaRules.IsValidHomeRadius(radiusMeters))
+        {
+            return Results.BadRequest();
+        }
+
+        var stops = await stopCatalog.SearchStopsAsync(
+            latitude,
+            longitude,
+            radiusMeters,
+            cancellationToken);
+        return Results.Ok(new StopSearchResponseDto(
+            latitude,
+            longitude,
+            radiusMeters,
+            stops));
+    });
+
+app.MapGet(
+    "/api/home",
+    async (
+        double? lat,
+        double? lon,
+        int? radius,
+        double? homeLat,
+        double? homeLon,
+        int? homeRadius,
+        IHomeRouteService homeRouteService,
+        CancellationToken cancellationToken) =>
+    {
+        var currentRadius = radius ?? HomeAreaRules.DefaultCurrentRadiusMeters;
+        if (lat is not { } latitude ||
+            lon is not { } longitude ||
+            homeLat is not { } homeLatitude ||
+            homeLon is not { } homeLongitude ||
+            homeRadius is not { } homeRadiusMeters ||
+            !HomeAreaRules.IsValidCoordinate(latitude, longitude) ||
+            !HomeAreaRules.IsValidCoordinate(homeLatitude, homeLongitude) ||
+            !HomeAreaRules.IsValidCurrentRadius(currentRadius) ||
+            !HomeAreaRules.IsValidHomeRadius(homeRadiusMeters))
+        {
+            return Results.BadRequest();
+        }
+
+        var view = await homeRouteService.GetHomeViewAsync(
+            new HomeViewRequest(
+                latitude,
+                longitude,
+                currentRadius,
+                homeLatitude,
+                homeLongitude,
+                homeRadiusMeters),
+            cancellationToken);
+        return Results.Ok(view);
     });
 
 app.UseDefaultFiles();

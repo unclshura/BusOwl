@@ -2,12 +2,14 @@
 
 BusOwl is a browser-hosted Blazor WebAssembly PWA for exploring London bus routes and their live vehicle positions on a map. Route geometry and ordered stops come from TfL; GPS positions come from the UK Bus Open Data Service (BODS). The BODS API key is used only by the server.
 
-The map lets you search for a route, choose a direction, inspect its stops and bus positions, save up to five route/direction favourites in browser storage, and centre the map on your device location. Location access is optional and is used only to centre the map. This application does not currently provide sign-in, Google OAuth, arrival predictions, or a nearest-stop/next-bus recommendation.
+The map lets you search for a route, choose a direction, inspect its stops and bus positions, save four route/direction favourites plus a named home area in browser storage, and centre the map on your device location. The first favourite button is dedicated to home: pick a map position or use the current location, choose a radius, and save the TfL bus stops inside that area. In home mode the app uses the device location and a 100 m radius to find nearby bus stops, matches routes that also serve the saved home stops, and shows those routes with BODS live buses heading towards home. Location access is optional and is required for home mode; coordinates are sent to the same-origin API for stop/route matching and are not stored on the server. This application does not currently provide sign-in, Google OAuth, arrival predictions, or a next-bus recommendation.
 
 ## Features
 
 - Search TfL bus routes by route number or name and display available directions, route geometry and stops.
 - On startup, load the first available saved route by slot order; if none is saved, open Route 1 in London.
+- Dedicate the first favourite button to a saved home area. Set it by tapping the map or using the current location, adjusting a 25–1000 m radius, and reviewing the bus stops found within that radius.
+- In home mode, search bus stops within 100 m of the current device location, intersect their routes with the saved home stops, and show matched TfL route geometry and BODS buses heading towards home.
 - Display BODS live GPS positions for the selected route and direction, with vehicle details and position age.
 - Keep buses at their last reported position when an update is missing; mark them stale after one minute and remove them after three minutes.
 - Refresh vehicle data in the browser every 15 seconds. The API shares an in-memory BODS snapshot across requests and the client uses ETags for unchanged responses.
@@ -27,14 +29,14 @@ The solution is split into:
 
 | Project | Responsibility |
 | --- | --- |
-| `src\BusOwl.Client` | Browser UI, map interop, route and vehicle API clients, geolocation and local favourites |
-| `src\BusOwl.Api` | Same-origin API, TfL/BODS provider clients, server-side caching and static PWA hosting |
+| `src\BusOwl.Client` | Browser UI, map interop, route/vehicle/home API clients, geolocation and local favourites/home storage |
+| `src\BusOwl.Api` | Same-origin API, TfL/BODS provider clients, home stop/route matching, server-side caching and static PWA hosting |
 | `src\BusOwl.Contracts` | DTOs shared between the browser, API and domain |
 | `src\BusOwl.Domain` | Service abstractions and domain rules |
 | `tests\BusOwl.Api.Tests` | Provider parsing, route catalog and live vehicle service tests |
 | `tests\BusOwl.Domain.Tests` | Domain tests |
 
-More detail is in [`ARCHITECTURE.md`](ARCHITECTURE.md). Current implementation evidence and checks are tracked in [`doc\progress.md`](doc/progress.md); the implementation plan is [`doc\plan.md`](doc/plan.md).
+More detail is in [`ARCHITECTURE.md`](ARCHITECTURE.md). Current implementation evidence and checks are tracked in [`doc\progress.md`](doc/progress.md).
 
 ## Requirements
 
@@ -63,7 +65,7 @@ In a second terminal, run the client:
 dotnet run --project src\BusOwl.Client --launch-profile https
 ```
 
-Open `https://localhost:7136/`. The development client calls the API at `https://localhost:7035/`; the API allows the local client origins defined in `src\BusOwl.Api\Program.cs`. The API exposes `/api/routes`, `/api/routes/{routeId}`, `/api/vehicles/{routeId}/{variantId}`, `/health/live` and `/health/ready`. In production, the container serves the PWA and API from one origin.
+Open `https://localhost:7136/`. The development client calls the API at `https://localhost:7035/`; the API allows the local client origins defined in `src\BusOwl.Api\Program.cs`. The API exposes `/api/routes`, `/api/routes/{routeId}`, `/api/vehicles/{routeId}/{variantId}`, `/api/stops`, `/api/home`, `/health/live` and `/health/ready`. In production, the container serves the PWA and API from one origin.
 
 ## Build and test
 
@@ -123,4 +125,4 @@ The chart defaults to host `busowl.shaba.uk`, ingress class `traefik`, and TLS S
 - The API needs outbound HTTPS access to TfL and BODS. A missing or invalid BODS key makes the live feed unavailable; route search and route geometry use TfL independently.
 - Route/vehicle caches are in process memory. The default Helm replica count is one; multiple replicas will each maintain their own cache and fetch schedule.
 - Provider data and network connectivity determine whether a route has live buses at any given time. The app does not synthesize vehicle positions.
-- Browser geolocation requires the user’s permission and a secure context. Its behavior, installed-PWA behavior, and mobile/device checks are not assumed to be verified; see [`doc\progress.md`](doc/progress.md) for recorded evidence.
+- Browser geolocation requires the user's permission and a secure context. Home mode requests the current position on activation and on each 15-second refresh; if permission is denied or unavailable, the app shows the error and retries automatically. Its behavior, installed-PWA behavior, and mobile/device checks are not assumed to be verified; see [`doc\progress.md`](doc/progress.md) for recorded evidence.

@@ -4,29 +4,31 @@
 @inject IBrowserLocation BrowserLocation
 @inject LiveVehicleClient LiveVehicleClient
 @inject RouteCatalogueClient RouteCatalogueClient
+@inject HomeClient HomeClient
 @inject BrowserFavouritesStore BrowserFavouritesStore
+@inject BrowserHomeStore BrowserHomeStore
 
 <PageTitle>BusOwl - Live bus map</PageTitle>
 
 <main class="map-page">
     <div id="busowl-map" class="map-canvas" role="application"
-         aria-label="@($"Map showing Route {_routeName} bus stops and live buses")"></div>
+         aria-label="@GetMapAriaLabel()"></div>
 
     <header class="map-header" aria-label="Map controls">
         <button class="map-button icon-button" type="button" aria-label="Menu" title="Menu"
-                aria-expanded="@_showMenu" @onclick="ToggleMenu">
+                aria-expanded="@_showMenu" @onclick="ToggleMenuAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M4 6h16M4 12h16M4 18h16" />
             </svg>
         </button>
         <button class="map-button icon-button" type="button" aria-label="Search routes" title="Search"
-                aria-expanded="@_showSearch" @onclick="ToggleSearch">
+                aria-expanded="@_showSearch" @onclick="ToggleSearchAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <circle cx="10.8" cy="10.8" r="6.8" />
                 <path d="m16 16 4.5 4.5" />
             </svg>
         </button>
-        <button class="map-button icon-button fit-route-button" type="button" aria-label="Fit route" title="Fit route"
+        <button class="map-button icon-button fit-route-button" type="button" aria-label="@GetFitMapLabel()" title="@GetFitMapLabel()"
                 disabled="@(!_mapReady)" @onclick="FitRouteToMapAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M8 3H3v5M3 3l6 6M16 3h5v5M21 3l-6 6M3 16v5h5M3 21l6-6M21 16v5h-5M21 21l-6-6" />
@@ -42,29 +44,59 @@
         </button>
     </header>
 
-    <button class="route-chip" type="button" aria-live="polite"
-            aria-label="@GetRouteDirectionToggleLabel()"
-            title="@GetRouteDirectionToggleLabel()"
-            @onclick="ToggleRouteDirectionAsync">
-        <strong>Route @_routeName</strong>
-        <span>towards @_destination</span>
-    </button>
+    @if (_isHomeMode)
+    {
+        <button class="route-chip route-chip--home" type="button" aria-live="polite"
+                aria-label="Refresh buses towards home"
+                title="Refresh buses towards home"
+                @onclick="RefreshHomeFromChipAsync">
+            <strong>Home</strong>
+            <span>@GetHomeChipSubtitle()</span>
+        </button>
+    }
+    else
+    {
+        <button class="route-chip" type="button" aria-live="polite"
+                aria-label="@GetRouteDirectionToggleLabel()"
+                title="@GetRouteDirectionToggleLabel()"
+                @onclick="ToggleRouteDirectionAsync">
+            <strong>Route @_routeName</strong>
+            <span>towards @_destination</span>
+        </button>
+    }
 
     <div class="bottom-status">
         <div class="vehicle-status" role="status" aria-live="polite">@_vehicleStatus</div>
+        @if (!string.IsNullOrWhiteSpace(_homeViewError))
+        {
+            <div class="map-status map-status--error" role="alert">@_homeViewError</div>
+        }
         @if (!string.IsNullOrWhiteSpace(_mapStatus))
         {
             <div class="map-status" role="status" aria-live="polite">@_mapStatus</div>
         }
+        @if (!string.IsNullOrWhiteSpace(_mapTileWarning))
+        {
+            <div class="map-status" role="status" aria-live="polite">@_mapTileWarning</div>
+        }
     </div>
 
-    <nav class="favourite-slots" aria-label="Favourite routes">
+    <nav class="favourite-slots" aria-label="Favourite locations and routes">
+        <button type="button"
+                class="favourite-slot favourite-slot--home @(_homeLocation is null ? "is-empty" : "is-filled") @(_isHomeMode ? "is-active" : "")"
+                aria-label="@GetHomeSlotLabel()"
+                title="@GetHomeSlotLabel()"
+                aria-pressed="@_isHomeMode"
+                @onclick="HandleHomeSlotClickAsync">
+            <span>Home</span>
+            <small>@GetHomeSlotSubtitle()</small>
+        </button>
         @for (var index = 0; index < _favouriteSlots.Length; index++)
         {
             var slotIndex = index;
             var favourite = _favouriteSlots[slotIndex];
             <button @key="slotIndex" type="button"
-                    class="favourite-slot @(favourite is null ? "is-empty" : "is-filled")"
+                    class="favourite-slot @(favourite is null ? "is-empty" : "is-filled") @(!_isHomeMode && !_showHomeSetup && IsCurrentFavourite(favourite) ? "is-active" : "")"
                     aria-label="@GetFavouriteSlotLabel(slotIndex, favourite)"
                     title="@GetFavouriteSlotLabel(slotIndex, favourite)"
                     @onclick="() => HandleFavouriteSlotClickAsync(slotIndex)">
@@ -79,10 +111,20 @@
         <section class="floating-panel menu-panel" aria-label="Menu">
             <div class="panel-heading">
                 <h2>BusOwl menu</h2>
-                <button class="panel-close" type="button" aria-label="Close menu" @onclick="ToggleMenu">Close</button>
+                <button class="panel-close" type="button" aria-label="Close menu" @onclick="ToggleMenuAsync">Close</button>
             </div>
 
-            <button class="menu-action" type="button" disabled="@_isSavingFavourite"
+            <button class="menu-action" type="button" @onclick="OpenHomeSetupFromMenuAsync">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M3.5 10.5 12 3.5l8.5 7M5.5 9.5V20h13V9.5M10 20v-5.5h4V20" />
+                </svg>
+                <span>
+                    <strong>@(_homeLocation is null ? "Set home area" : "Edit home area")</strong>
+                    <small>@GetHomeManagerSummary()</small>
+                </span>
+            </button>
+
+            <button class="menu-action" type="button" disabled="@_isSavingFavourite || _isHomeMode"
                     @onclick="OpenFavouritePicker">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M6 3.8h12v17l-6-3.8-6 3.8v-17Z" />
@@ -94,15 +136,27 @@
             </button>
 
             <section class="favourite-manager" aria-label="Favourite slots">
-                <h3>Five favourite slots</h3>
+                <h3>Home and four route favourites</h3>
+                <div class="favourite-manager-row favourite-manager-row--home">
+                    <button class="favourite-choice" type="button" @onclick="OpenHomeSetupFromMenuAsync">
+                        <strong>Home</strong>
+                        <span>@GetHomeManagerSummary()</span>
+                    </button>
+                    @if (_homeLocation is not null)
+                    {
+                        <button class="clear-favourite" type="button" @onclick="OpenHomeSetupFromMenuAsync">
+                            Edit
+                        </button>
+                    }
+                </div>
                 @for (var index = 0; index < _favouriteSlots.Length; index++)
                 {
                     var slotIndex = index;
                     var favourite = _favouriteSlots[slotIndex];
                     <div @key="slotIndex" class="favourite-manager-row">
-                        <button class="favourite-choice" type="button" disabled="@_isSavingFavourite"
+                        <button class="favourite-choice" type="button" disabled="@_isSavingFavourite || _isHomeMode"
                                 @onclick="() => HandleMenuFavouriteClickAsync(slotIndex)">
-                            <strong>Slot @(slotIndex + 1)</strong>
+                            <strong>Route slot @(slotIndex + 1)</strong>
                             <span>
                                 @if (_showFavouritePicker)
                                 {
@@ -134,14 +188,14 @@
 
             @if (_showFavouritePicker)
             {
-                <p class="favourite-help">Choose the numbered slot to save this route direction. Replacing a filled slot requires confirmation.</p>
+                <p class="favourite-help">Choose the numbered route slot to save this route direction. Replacing a filled slot requires confirmation.</p>
             }
 
             @if (_replacementSlotIndex is { } replacementIndex &&
                  _favouriteSlots[replacementIndex] is { } previousFavourite)
             {
                 <section class="favourite-confirmation" role="alertdialog" aria-labelledby="replace-favourite-title">
-                    <h3 id="replace-favourite-title">Replace favourite slot @(replacementIndex + 1)?</h3>
+                    <h3 id="replace-favourite-title">Replace route slot @(replacementIndex + 1)?</h3>
                     <p>Replace Route @previousFavourite.RouteId towards @previousFavourite.Destination with Route @_routeName towards @_destination?</p>
                     <div class="confirmation-actions">
                         <button type="button" class="confirm-replacement" disabled="@_isSavingFavourite"
@@ -168,7 +222,7 @@
                         <p>Live bus positions are provided by BODS. A bus missing from updates stays at its last position, is marked stale after one minute and is removed after three minutes.</p>
                         <p>Route geometry and ordered stops are provided by TfL. Bus positions come from BODS, not arrival predictions.</p>
                         <p class="attribution">Map data: OpenStreetMap contributors and OpenMapTiles via OpenFreeMap.</p>
-                        <p>Your device location is used only to centre this map.</p>
+                        <p>Your device location is used to centre the map and to find bus routes between your current area and your home stops. It is not stored on the server.</p>
                     </div>
                 }
             </section>
@@ -180,7 +234,7 @@
         <section class="floating-panel search-panel" aria-label="Search routes">
             <div class="panel-heading">
                 <h2>Search route</h2>
-                <button class="panel-close" type="button" aria-label="Close search" @onclick="ToggleSearch">Close</button>
+                <button class="panel-close" type="button" aria-label="Close search" @onclick="ToggleSearchAsync">Close</button>
             </div>
             <label for="route-query">Route number</label>
             <input id="route-query" type="search" value="@_searchQuery"
@@ -232,37 +286,140 @@
             }
         </section>
     }
+
+    @if (_showHomeSetup)
+    {
+        <section class="floating-panel home-panel" aria-label="Set home area">
+            <div class="panel-heading">
+                <h2>Set home area</h2>
+                <button class="panel-close" type="button" aria-label="Close home setup" @onclick="CancelHomeSetupAsync">Close</button>
+            </div>
+            <p class="home-help">Tap the map to choose your home position, or use your current location, then adjust the radius to select the bus stops that make up home.</p>
+            <button class="home-location-button" type="button" disabled="@_isSearchingStops || _isSavingHome"
+                    @onclick="UseCurrentLocationForHomeAsync">
+                Use my current location
+            </button>
+            @if (_homePickerLatitude is { } pickerLatitude && _homePickerLongitude is { } pickerLongitude)
+            {
+                <p class="home-coordinates">
+                    @FormatCoordinate(pickerLatitude), @FormatCoordinate(pickerLongitude)
+                </p>
+            }
+            else
+            {
+                <p class="home-coordinates">Tap the map to pick a home position.</p>
+            }
+
+            <label for="home-radius">Home radius: @_homePickerRadiusMeters m</label>
+            <input id="home-radius" class="home-radius-slider" type="range"
+                   min="@MinHomeRadiusMeters" max="@MaxHomeRadiusMeters" step="25"
+                   value="@_homePickerRadiusMeters"
+                   @oninput="HandleHomeRadiusInput" />
+            <div class="home-radius-row">
+                <input type="number" min="@MinHomeRadiusMeters" max="@MaxHomeRadiusMeters" step="25"
+                       value="@_homePickerRadiusMeters"
+                       aria-label="Home radius in metres"
+                       @onchange="HandleHomeRadiusNumberChange" />
+                <span>metres</span>
+            </div>
+
+            @if (_isSearchingStops)
+            {
+                <p role="status">Finding bus stops in this area…</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(_homePickerError))
+            {
+                <p class="home-error" role="alert">@_homePickerError</p>
+            }
+            <p class="home-stop-count">
+                @(_homePickerStops.Count == 0
+                    ? "No bus stops found in this area."
+                    : $"{_homePickerStops.Count} bus stop{(_homePickerStops.Count == 1 ? string.Empty : "s")} within {_homePickerRadiusMeters} m")
+            </p>
+            @if (_homePickerStops.Count > 0)
+            {
+                <ul class="home-stop-list">
+                    @foreach (var stop in _homePickerStops)
+                    {
+                        <li @key="stop.StopId">
+                            <strong>@stop.Name</strong>
+                            <span>@DescribeStopLines(stop.LineIds)@(stop.DistanceMeters > 0 ? $" · {Math.Round(stop.DistanceMeters)} m away" : string.Empty)</span>
+                        </li>
+                    }
+                </ul>
+            }
+
+            <div class="confirmation-actions">
+                <button type="button" class="confirm-replacement"
+                        disabled="@(_isSavingHome || _isSearchingStops || _homePickerLatitude is null || _homePickerStops.Count == 0)"
+                        @onclick="SaveHomeAsync">
+                    @(_isSavingHome ? "Saving…" : "Save home")
+                </button>
+                <button type="button" class="cancel-replacement" disabled="@_isSavingHome"
+                        @onclick="CancelHomeSetupAsync">
+                    Cancel
+                </button>
+            </div>
+            @if (_homeLocation is not null)
+            {
+                <button class="clear-home" type="button" disabled="@_isSavingHome"
+                        @onclick="RemoveHomeAsync">
+                    Remove home
+                </button>
+            }
+        </section>
+    }
 </main>
 
 @code {
-    private const int FavouriteSlotCount = 5;
+    private const int RouteFavouriteSlotCount = 4;
+    private const int DefaultCurrentRadiusMeters = 100;
+    private const int DefaultHomeRadiusMeters = 250;
+    private const int MinHomeRadiusMeters = 25;
+    private const int MaxHomeRadiusMeters = 1000;
     private const string DefaultRouteId = "1";
+    private const string MapTileWarningMessage =
+        "Map tiles may be unavailable. Route geometry remains available; check your connection.";
     private bool _showMenu;
     private bool _showSearch;
     private bool _showAbout;
     private bool _showFavouritePicker;
+    private bool _showHomeSetup;
     private bool _mapInitialised;
     private bool _mapReady;
     private bool _isSavingFavourite;
+    private bool _isSavingHome;
     private bool _isSearching;
     private bool _isLoadingRoute;
+    private bool _isHomeMode;
+    private bool _isSearchingStops;
     private string _searchQuery = string.Empty;
     private string _routeId = DefaultRouteId;
     private string _routeName = DefaultRouteId;
     private string _variantId = "inbound";
     private string _destination = "Loading route...";
     private string _mapStatus = string.Empty;
+    private string _mapTileWarning = string.Empty;
     private string _vehicleStatus = "Connecting to the live vehicle feed...";
     private string? _favouriteMessage;
     private string? _routeSearchError;
+    private string? _homePickerError;
+    private string? _homeViewError;
     private RouteDetailsDto? _activeRouteDetails;
     private RouteDetailsDto? _selectedRoute;
     private IReadOnlyList<RouteSearchResultDto> _routeSearchResults = [];
+    private HomeLocation? _homeLocation;
+    private HomeViewDto? _homeView;
+    private double? _homePickerLatitude;
+    private double? _homePickerLongitude;
+    private int _homePickerRadiusMeters = DefaultHomeRadiusMeters;
+    private IReadOnlyList<BusStopDto> _homePickerStops = [];
     private int? _replacementSlotIndex;
-    private FavouriteRoute?[] _favouriteSlots = new FavouriteRoute?[FavouriteSlotCount];
+    private FavouriteRoute?[] _favouriteSlots = new FavouriteRoute?[RouteFavouriteSlotCount];
     private CancellationTokenSource? _routeSearchCancellation;
     private CancellationTokenSource? _routeDetailsCancellation;
     private CancellationTokenSource? _vehicleUpdateCancellation;
+    private CancellationTokenSource? _stopSearchCancellation;
     private Task? _vehicleUpdateTask;
     private readonly SemaphoreSlim _vehicleRefreshLock = new(1, 1);
 
@@ -271,7 +428,7 @@
         try
         {
             var savedFavourites = await BrowserFavouritesStore.LoadAsync();
-            var restoredSlots = new FavouriteRoute?[FavouriteSlotCount];
+            var restoredSlots = new FavouriteRoute?[RouteFavouriteSlotCount];
             var skippedInvalidFavourites = false;
 
             foreach (var favourite in savedFavourites)
@@ -298,6 +455,19 @@
         {
             _favouriteMessage = "Browser storage is unavailable; favourites cannot be loaded.";
         }
+
+        try
+        {
+            var savedHome = await BrowserHomeStore.LoadAsync();
+            if (savedHome is not null && IsValidHomeLocation(savedHome))
+            {
+                _homeLocation = savedHome;
+            }
+        }
+        catch (Exception exception) when (exception is BrowserHomeStorageException or InvalidDataException)
+        {
+            _homeViewError = "Browser storage is unavailable; your home area could not be loaded.";
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -310,9 +480,19 @@
         _mapInitialised = true;
         try
         {
-            await MapInterop.InitialiseAsync("busowl-map", SetMapStatusAsync);
+            await MapInterop.InitialiseAsync(
+                "busowl-map",
+                SetMapStatusAsync,
+                OnMapPickedAsync,
+                SetMapTileWarningAsync);
             _mapReady = true;
+            var reopenHomeSetup = _showHomeSetup;
             await LoadInitialRouteAsync();
+            if (reopenHomeSetup && !_showHomeSetup)
+            {
+                await OpenHomeSetupAsync();
+            }
+
             await InvokeAsync(StateHasChanged);
             _vehicleUpdateCancellation = new CancellationTokenSource();
             _vehicleUpdateTask = UpdateVehiclesPeriodicallyAsync(_vehicleUpdateCancellation.Token);
@@ -394,8 +574,21 @@
             StateHasChanged();
         });
 
-    private void ToggleMenu()
+    private Task SetMapTileWarningAsync(bool tilesUnavailable) =>
+        InvokeAsync(() =>
+        {
+            _mapTileWarning = tilesUnavailable ? MapTileWarningMessage : string.Empty;
+            StateHasChanged();
+        });
+
+    private async Task ToggleMenuAsync()
     {
+        if (_showHomeSetup)
+        {
+            await CancelHomeSetupAsync();
+            return;
+        }
+
         _showMenu = !_showMenu;
         _showSearch = false;
         CancelRouteSearch();
@@ -406,8 +599,14 @@
         }
     }
 
-    private void ToggleSearch()
+    private async Task ToggleSearchAsync()
     {
+        if (_showHomeSetup)
+        {
+            await CancelHomeSetupAsync();
+            return;
+        }
+
         _showSearch = !_showSearch;
         _showMenu = false;
         _showFavouritePicker = false;
@@ -550,6 +749,655 @@
         _isSearching = false;
     }
 
+    private async Task OpenHomeSetupFromMenuAsync()
+    {
+        await OpenHomeSetupAsync();
+    }
+
+    private async Task OpenHomeSetupAsync()
+    {
+        _showMenu = false;
+        _showSearch = false;
+        _showFavouritePicker = false;
+        _replacementSlotIndex = null;
+        _showHomeSetup = true;
+        _homePickerError = null;
+        _stopSearchCancellation?.Cancel();
+        _stopSearchCancellation = null;
+        _isSearchingStops = false;
+
+        if (_homeLocation is not null)
+        {
+            _homePickerLatitude = _homeLocation.Latitude;
+            _homePickerLongitude = _homeLocation.Longitude;
+            _homePickerRadiusMeters = _homeLocation.RadiusMeters;
+            _homePickerStops = _homeLocation.Stops
+                .Select(stop => new BusStopDto(
+                    stop.StopId,
+                    stop.Name,
+                    stop.Latitude,
+                    stop.Longitude,
+                    0,
+                    stop.LineIds))
+                .ToArray();
+        }
+        else
+        {
+            _homePickerLatitude = null;
+            _homePickerLongitude = null;
+            _homePickerRadiusMeters = DefaultHomeRadiusMeters;
+            _homePickerStops = [];
+        }
+
+        if (_mapReady)
+        {
+            try
+            {
+                await MapInterop.SetHomePickerAsync(
+                    true,
+                    _homePickerLatitude,
+                    _homePickerLongitude,
+                    _homePickerRadiusMeters,
+                    _homePickerStops);
+            }
+            catch (JSException exception)
+            {
+                _homePickerError = $"The map picker could not be shown: {exception.Message}";
+            }
+        }
+    }
+
+    private async Task HandleHomeSlotClickAsync()
+    {
+        _showMenu = false;
+        _showSearch = false;
+        _showFavouritePicker = false;
+        _replacementSlotIndex = null;
+        if (_showHomeSetup)
+        {
+            return;
+        }
+
+        if (_homeLocation is null)
+        {
+            await OpenHomeSetupAsync();
+            return;
+        }
+
+        await ActivateHomeModeAsync();
+    }
+
+    private async Task OnMapPickedAsync(double latitude, double longitude)
+    {
+        if (!_showHomeSetup)
+        {
+            return;
+        }
+
+        _homePickerLatitude = latitude;
+        _homePickerLongitude = longitude;
+        _homePickerStops = [];
+        _homePickerError = null;
+        await SearchHomePickerStopsAsync();
+    }
+
+    private async Task UseCurrentLocationForHomeAsync()
+    {
+        try
+        {
+            var location = await BrowserLocation.GetCurrentPositionAsync();
+            _homePickerLatitude = location.Latitude;
+            _homePickerLongitude = location.Longitude;
+            _homePickerStops = [];
+            _homePickerError = null;
+            if (_mapReady)
+            {
+                await MapInterop.SetHomePickerAsync(
+                    true,
+                    _homePickerLatitude,
+                    _homePickerLongitude,
+                    _homePickerRadiusMeters,
+                    _homePickerStops);
+            }
+
+            await SearchHomePickerStopsAsync();
+        }
+        catch (JSException exception)
+        {
+            _homePickerError = exception.Message;
+        }
+    }
+
+    private async Task HandleHomeRadiusInput(ChangeEventArgs args)
+    {
+        if (!TryParseHomeRadius(args.Value?.ToString(), out var radius))
+        {
+            return;
+        }
+
+        _homePickerRadiusMeters = radius;
+        await UpdateHomePickerPreviewAsync();
+        if (_homePickerLatitude is not null && _homePickerLongitude is not null)
+        {
+            await SearchHomePickerStopsAsync(debounce: true);
+        }
+    }
+
+    private async Task HandleHomeRadiusNumberChange(ChangeEventArgs args)
+    {
+        if (!TryParseHomeRadius(args.Value?.ToString(), out var radius))
+        {
+            return;
+        }
+
+        _homePickerRadiusMeters = radius;
+        await UpdateHomePickerPreviewAsync();
+        if (_homePickerLatitude is not null && _homePickerLongitude is not null)
+        {
+            await SearchHomePickerStopsAsync();
+        }
+    }
+
+    private static bool TryParseHomeRadius(string? value, out int radius)
+    {
+        if (!int.TryParse(value, out var parsed))
+        {
+            radius = DefaultHomeRadiusMeters;
+            return false;
+        }
+
+        radius = Math.Clamp(parsed, MinHomeRadiusMeters, MaxHomeRadiusMeters);
+        return true;
+    }
+
+    private async Task UpdateHomePickerPreviewAsync()
+    {
+        if (!_mapReady)
+        {
+            return;
+        }
+
+        try
+        {
+            await MapInterop.SetHomePickerAsync(
+                true,
+                _homePickerLatitude,
+                _homePickerLongitude,
+                _homePickerRadiusMeters,
+                _homePickerStops);
+        }
+        catch (JSException exception)
+        {
+            _homePickerError = $"The map preview could not be updated: {exception.Message}";
+        }
+    }
+
+    private async Task SearchHomePickerStopsAsync(bool debounce = false)
+    {
+        if (_homePickerLatitude is not { } latitude ||
+            _homePickerLongitude is not { } longitude)
+        {
+            return;
+        }
+
+        _stopSearchCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _stopSearchCancellation = cancellation;
+        _isSearchingStops = true;
+        _homePickerError = null;
+        try
+        {
+            if (debounce)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(300), cancellation.Token);
+            }
+
+            if (_mapReady)
+            {
+                await MapInterop.SetHomePickerAsync(
+                    true,
+                    latitude,
+                    longitude,
+                    _homePickerRadiusMeters,
+                    _homePickerStops,
+                    cancellation.Token);
+            }
+
+            var response = await HomeClient.SearchStopsAsync(
+                latitude,
+                longitude,
+                _homePickerRadiusMeters,
+                cancellation.Token);
+            if (!ReferenceEquals(_stopSearchCancellation, cancellation))
+            {
+                return;
+            }
+
+            _homePickerStops = response.Stops;
+            if (_mapReady)
+            {
+                await MapInterop.SetHomePickerAsync(
+                    true,
+                    latitude,
+                    longitude,
+                    _homePickerRadiusMeters,
+                    _homePickerStops,
+                    cancellation.Token);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException ||
+            exception is OperationCanceledException &&
+                !cancellation.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_stopSearchCancellation, cancellation))
+            {
+                _homePickerError = exception is OperationCanceledException
+                    ? "Bus stop search timed out. Try again."
+                    : "Could not find bus stops in this area. Try again.";
+            }
+        }
+        catch (JSException exception)
+        {
+            if (ReferenceEquals(_stopSearchCancellation, cancellation))
+            {
+                _homePickerError = $"Bus stop markers could not be updated: {exception.Message}";
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_stopSearchCancellation, cancellation))
+            {
+                _stopSearchCancellation = null;
+                _isSearchingStops = false;
+                await InvokeAsync(StateHasChanged);
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task SaveHomeAsync()
+    {
+        if (_isSavingHome ||
+            _isSearchingStops ||
+            _homePickerLatitude is not { } latitude ||
+            _homePickerLongitude is not { } longitude ||
+            _homePickerStops.Count == 0)
+        {
+            return;
+        }
+
+        var home = new HomeLocation(
+            latitude,
+            longitude,
+            _homePickerRadiusMeters,
+            _homePickerStops
+                .Select(stop => new HomeStop(
+                    stop.StopId,
+                    stop.Name,
+                    stop.Latitude,
+                    stop.Longitude,
+                    stop.LineIds))
+                .ToArray());
+        _isSavingHome = true;
+        try
+        {
+            await BrowserHomeStore.SaveAsync(home);
+            _homeLocation = home;
+            _showHomeSetup = false;
+            _homePickerError = null;
+            if (_mapReady)
+            {
+                try
+                {
+                    await MapInterop.SetHomePickerAsync(false, null, null, _homePickerRadiusMeters, []);
+                }
+                catch (JSException exception)
+                {
+                    _mapStatus = $"The home map layers could not be updated: {exception.Message}";
+                }
+            }
+
+            await ActivateHomeModeAsync();
+        }
+        catch (BrowserHomeStorageException)
+        {
+            _homePickerError = "Could not save your home area in this browser.";
+        }
+        finally
+        {
+            _isSavingHome = false;
+        }
+    }
+
+    private async Task CancelHomeSetupAsync()
+    {
+        _stopSearchCancellation?.Cancel();
+        _stopSearchCancellation = null;
+        _isSearchingStops = false;
+        _homePickerError = null;
+        _showHomeSetup = false;
+        if (_mapReady)
+        {
+            try
+            {
+                await MapInterop.SetHomePickerAsync(false, null, null, _homePickerRadiusMeters, []);
+            }
+            catch (JSException exception)
+            {
+                _mapStatus = $"The home map layers could not be cleared: {exception.Message}";
+            }
+        }
+
+        if (_isHomeMode && _homeLocation is not null)
+        {
+            await RefreshHomeViewAsync(fit: true, CancellationToken.None);
+        }
+        else
+        {
+            await RestoreActiveRouteMapAsync();
+        }
+    }
+
+    private async Task RemoveHomeAsync()
+    {
+        if (_isSavingHome)
+        {
+            return;
+        }
+
+        _isSavingHome = true;
+        try
+        {
+            await BrowserHomeStore.ClearAsync();
+        }
+        catch (BrowserHomeStorageException)
+        {
+            _homePickerError = "Could not remove your home area from this browser.";
+            return;
+        }
+        finally
+        {
+            _isSavingHome = false;
+        }
+
+        _homeLocation = null;
+        _homeView = null;
+        _homeViewError = null;
+        _showHomeSetup = false;
+        _stopSearchCancellation?.Cancel();
+        _stopSearchCancellation = null;
+        _isSearchingStops = false;
+        if (_mapReady)
+        {
+            try
+            {
+                await MapInterop.SetHomePickerAsync(false, null, null, _homePickerRadiusMeters, []);
+            }
+            catch (JSException exception)
+            {
+                _mapStatus = $"The home map layers could not be cleared: {exception.Message}";
+            }
+        }
+
+        var wasHomeMode = _isHomeMode;
+        _isHomeMode = false;
+        await RestoreActiveRouteMapAsync();
+        if (wasHomeMode)
+        {
+            await RefreshVehiclesAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task RestoreActiveRouteMapAsync()
+    {
+        var route = _activeRouteDetails;
+        if (route is null)
+        {
+            try
+            {
+                route = await RouteCatalogueClient.GetRouteAsync(_routeId);
+            }
+            catch (Exception exception) when (IsRouteLoadException(exception))
+            {
+                _mapStatus = "Could not restore the active route after leaving home.";
+                return;
+            }
+        }
+
+        if (route is null)
+        {
+            return;
+        }
+
+        var variant = route.Variants.FirstOrDefault(item =>
+                string.Equals(item.VariantId, _variantId, StringComparison.OrdinalIgnoreCase))
+            ?? route.Variants.FirstOrDefault();
+        if (variant is null)
+        {
+            return;
+        }
+
+        await SelectRouteAsync(route with { Name = _routeName }, variant, refreshVehicles: false);
+    }
+
+    private async Task ActivateHomeModeAsync()
+    {
+        if (_homeLocation is null)
+        {
+            await OpenHomeSetupAsync();
+            return;
+        }
+
+        _isHomeMode = true;
+        _homeViewError = null;
+        _vehicleStatus = "Finding bus routes and buses towards home…";
+        await RefreshHomeViewAsync(fit: true, CancellationToken.None);
+    }
+
+    private async Task RefreshHomeFromChipAsync()
+    {
+        if (!_isHomeMode || _homeLocation is null)
+        {
+            return;
+        }
+
+        await RefreshHomeViewAsync(fit: true, CancellationToken.None);
+    }
+
+    private async Task RefreshHomeViewAsync(bool fit, CancellationToken cancellationToken)
+    {
+        if (_homeLocation is not { } home)
+        {
+            return;
+        }
+
+        await _vehicleRefreshLock.WaitAsync(cancellationToken);
+        try
+        {
+            var location = await BrowserLocation.GetCurrentPositionAsync(cancellationToken);
+            var view = await HomeClient.GetHomeViewAsync(
+                location.Latitude,
+                location.Longitude,
+                DefaultCurrentRadiusMeters,
+                home.Latitude,
+                home.Longitude,
+                home.RadiusMeters,
+                cancellationToken);
+            if (!_isHomeMode)
+            {
+                return;
+            }
+
+            _homeView = view;
+            _homeViewError = null;
+            if (_mapReady)
+            {
+                await MapInterop.SetHomeViewAsync(
+                    view.CurrentLatitude,
+                    view.CurrentLongitude,
+                    view.CurrentRadiusMeters,
+                    view.HomeLatitude,
+                    view.HomeLongitude,
+                    view.HomeRadiusMeters,
+                    view.HomeStops,
+                    view.Routes,
+                    fit,
+                    cancellationToken);
+                await MapInterop.SetVehiclesAsync(view.Vehicles, cancellationToken);
+            }
+
+            _vehicleStatus = DescribeHomeView(view);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (JSException exception)
+        {
+            if (_isHomeMode)
+            {
+                _homeViewError = exception.Message;
+                _vehicleStatus = "Location or map unavailable · retrying automatically.";
+            }
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException ||
+            exception is OperationCanceledException &&
+                !cancellationToken.IsCancellationRequested)
+        {
+            if (_isHomeMode)
+            {
+                _homeViewError = exception is OperationCanceledException
+                    ? "Home view request timed out · retrying automatically."
+                    : "Could not load routes towards home · retrying automatically.";
+                _vehicleStatus = _homeViewError;
+            }
+        }
+        finally
+        {
+            _vehicleRefreshLock.Release();
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private static string DescribeHomeView(HomeViewDto view)
+    {
+        if (!view.IsVehicleFeedAvailable)
+        {
+            return view.Message ?? "Live vehicle feed unavailable · retrying automatically.";
+        }
+
+        if (view.Vehicles.Count == 0)
+        {
+            return view.Message ?? "No buses are currently heading towards home.";
+        }
+
+        var liveCount = view.Vehicles.Count(vehicle => !vehicle.IsStale);
+        var staleCount = view.Vehicles.Count - liveCount;
+        var routeCount = view.MatchedRouteIds.Count;
+        var status = $"{routeCount} route{(routeCount == 1 ? string.Empty : "s")} · {liveCount} live bus{(liveCount == 1 ? string.Empty : "es")} towards home";
+        if (staleCount > 0)
+        {
+            status += $" · {staleCount} stale bus{(staleCount == 1 ? string.Empty : "es")}";
+        }
+
+        return view.FetchedAtUtc is { } fetchedAt
+            ? $"{status} · feed checked {fetchedAt.ToLocalTime():HH:mm:ss}"
+            : status;
+    }
+
+    private string GetMapAriaLabel() =>
+        _isHomeMode
+            ? "Map showing bus routes towards your home area and live buses"
+            : $"Map showing Route {_routeName} bus stops and live buses";
+
+    private string GetFitMapLabel() =>
+        _isHomeMode ? "Fit home area" : "Fit route";
+
+    private string GetHomeSlotLabel() =>
+        _homeLocation is null
+            ? "Set home area"
+            : "Show bus routes and buses towards home";
+
+    private string GetHomeSlotSubtitle()
+    {
+        if (_homeLocation is null)
+        {
+            return "Set home";
+        }
+
+        return _homeView is not null && _isHomeMode
+            ? $"{_homeView.MatchedRouteIds.Count} routes"
+            : $"{_homeLocation.Stops.Count} stops";
+    }
+
+    private string GetHomeManagerSummary() =>
+        _homeLocation is null
+            ? "Choose a map position and radius to find home bus stops"
+            : $"{_homeLocation.Stops.Count} bus stop{(_homeLocation.Stops.Count == 1 ? string.Empty : "s")} · {_homeLocation.RadiusMeters} m radius";
+
+    private string GetHomeChipSubtitle()
+    {
+        if (_homeLocation is null)
+        {
+            return "Set home area";
+        }
+
+        if (_homeView is null)
+        {
+            return $"{_homeLocation.Stops.Count} stops · {_homeLocation.RadiusMeters} m";
+        }
+
+        var routeCount = _homeView.MatchedRouteIds.Count;
+        var busCount = _homeView.Vehicles.Count;
+        return $"{routeCount} route{(routeCount == 1 ? string.Empty : "s")} · {busCount} bus{(busCount == 1 ? string.Empty : "es")} towards home";
+    }
+
+    private bool IsCurrentFavourite(FavouriteRoute? favourite) =>
+        favourite is not null &&
+        string.Equals(favourite.RouteId, _routeId, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(favourite.VariantId, _variantId, StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatCoordinate(double value) =>
+        value.ToString("F5", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string DescribeStopLines(IReadOnlyList<string> lineIds)
+    {
+        if (lineIds.Count == 0)
+        {
+            return "No route info";
+        }
+
+        var shown = string.Join(", ", lineIds.Take(6));
+        return lineIds.Count > 6 ? $"{shown}…" : shown;
+    }
+
+    private static bool IsValidHomeLocation(HomeLocation home) =>
+        home.RadiusMeters is >= MinHomeRadiusMeters and <= MaxHomeRadiusMeters &&
+        double.IsFinite(home.Latitude) &&
+        double.IsFinite(home.Longitude) &&
+        Math.Abs(home.Latitude) <= 90 &&
+        Math.Abs(home.Longitude) <= 180 &&
+        home.Stops.Count > 0 &&
+        home.Stops.All(stop =>
+            !string.IsNullOrWhiteSpace(stop.StopId) &&
+            !string.IsNullOrWhiteSpace(stop.Name) &&
+            double.IsFinite(stop.Latitude) &&
+            double.IsFinite(stop.Longitude) &&
+            Math.Abs(stop.Latitude) <= 90 &&
+            Math.Abs(stop.Longitude) <= 180);
+
     private async Task FitRouteToMapAsync()
     {
         if (!_mapReady)
@@ -601,6 +1449,12 @@
 
     private void OpenFavouritePicker()
     {
+        if (_isHomeMode)
+        {
+            _favouriteMessage = "Open a route before adding it to favourites.";
+            return;
+        }
+
         _showMenu = true;
         _showSearch = false;
         _showFavouritePicker = true;
@@ -617,6 +1471,12 @@
         var favourite = _favouriteSlots[slotIndex];
         if (favourite is null)
         {
+            if (_isHomeMode)
+            {
+                _favouriteMessage = "Open a route before saving it to favourites.";
+                return;
+            }
+
             await SaveCurrentRouteToSlotAsync(slotIndex);
             return;
         }
@@ -788,8 +1648,15 @@
         _variantId = variant.VariantId;
         _destination = variant.Destination;
         _activeRouteDetails = route;
+        _isHomeMode = false;
+        _homeView = null;
+        _homeViewError = null;
+        _showHomeSetup = false;
         _showSearch = false;
         _selectedRoute = null;
+        _stopSearchCancellation?.Cancel();
+        _stopSearchCancellation = null;
+        _isSearchingStops = false;
         if (_mapReady)
         {
             try
@@ -838,7 +1705,7 @@
         FavouriteRoute favourite,
         out FavouriteRoute normalized)
     {
-        if (favourite.SlotNumber is < 1 or > FavouriteSlotCount ||
+        if (favourite.SlotNumber is < 1 or > RouteFavouriteSlotCount ||
             !IsValidFavouriteRouteId(favourite.RouteId) ||
             favourite.VariantId is not ("inbound" or "outbound") ||
             string.IsNullOrWhiteSpace(favourite.Destination) ||
@@ -883,11 +1750,11 @@
     {
         try
         {
-            await RefreshVehiclesAsync(cancellationToken);
+            await RefreshActiveViewAsync(cancellationToken);
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                await RefreshVehiclesAsync(cancellationToken);
+                await RefreshActiveViewAsync(cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -895,8 +1762,25 @@
         }
     }
 
+    private async Task RefreshActiveViewAsync(CancellationToken cancellationToken)
+    {
+        if (_isHomeMode)
+        {
+            await RefreshHomeViewAsync(fit: false, cancellationToken);
+        }
+        else
+        {
+            await RefreshVehiclesAsync(cancellationToken);
+        }
+    }
+
     private async Task RefreshVehiclesAsync(CancellationToken cancellationToken)
     {
+        if (_isHomeMode)
+        {
+            return;
+        }
+
         await _vehicleRefreshLock.WaitAsync(cancellationToken);
         try
         {
@@ -972,6 +1856,8 @@
     {
         _routeSearchCancellation?.Cancel();
         _routeDetailsCancellation?.Cancel();
+        _stopSearchCancellation?.Cancel();
+        _stopSearchCancellation?.Dispose();
         if (_vehicleUpdateCancellation is not null)
         {
             await _vehicleUpdateCancellation.CancelAsync();

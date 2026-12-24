@@ -4,23 +4,46 @@ const styleUrl = "https://tiles.openfreemap.org/styles/liberty";
 const workerUrl = new URL("../lib/maplibre-gl/maplibre-gl-worker.mjs", import.meta.url);
 const routePadding = { top: 150, right: 36, bottom: 170, left: 36 };
 const vehicleMovementDurationMs = 2_000;
+const homeRouteColors = ["#1769aa", "#c2410c", "#15803d", "#7e22ce", "#b91c1c", "#0f766e", "#a21caf", "#4d7c0f"];
+const appSourceIds = new Set([
+    "route-line",
+    "route-stops",
+    "home-area",
+    "current-area",
+    "home-routes-line",
+    "home-stops",
+    "home-center",
+    "picker-area",
+    "picker-stops",
+    "picker-center"
+]);
 
 let map;
 let routeData;
 let activeVariantId = "inbound";
 let statusCallback;
+let pickCallback;
+let tileStatusCallback;
+let tileWarningActive = false;
 let locationMarker;
 let vehicleAnimationFrame;
 let vehiclePopup;
 let vehiclePopupId;
+let homeViewData;
+let homePickerActive = false;
+let pickerData;
+let lastPickerFlyKey;
 const vehicleMarkers = new Map();
 
-export async function initialise(containerId, onStatusChanged) {
+export async function initialise(containerId, onStatusChanged, onMapPicked, onTileStatusChanged) {
     if (map) {
         return;
     }
 
     statusCallback = onStatusChanged;
+    pickCallback = onMapPicked;
+    tileStatusCallback = onTileStatusChanged;
+    tileWarningActive = false;
     setWorkerUrl(workerUrl.href);
 
     try {
@@ -34,13 +57,51 @@ export async function initialise(containerId, onStatusChanged) {
         map.addControl(new NavigationControl({ showCompass: true }), "bottom-right");
         map.on("load", () => {
             addRouteLayers();
-            if (routeData) {
+            addHomeLayers();
+            if (homePickerActive && pickerData) {
+                applyPickerData();
+            } else if (homeViewData) {
+                applyHomeViewData(true);
+            } else if (routeData) {
                 setRoute(null, activeVariantId);
             }
         });
+        map.on("click", event => {
+            if (!homePickerActive) {
+                return;
+            }
+
+            if (map.queryRenderedFeatures(event.point, { layers: ["picker-stop-circles"] }).length > 0) {
+                return;
+            }
+
+            const { lat, lng } = event.lngLat;
+            pickerData = {
+                latitude: lat,
+                longitude: lng,
+                radiusMeters: pickerData?.radiusMeters ?? 250,
+                stops: []
+            };
+            lastPickerFlyKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+            applyPickerData();
+            pickCallback?.invokeMethodAsync("OnMapPicked", lat, lng);
+        });
         map.on("error", event => {
-            if (event.error) {
-                notifyStatus("Map tiles may be unavailable. Route geometry remains available; check your connection.");
+            if (!event.error || isAbortError(event.error)) {
+                return;
+            }
+
+            if (event.sourceId && appSourceIds.has(event.sourceId)) {
+                console.error("BusOwl map layer error", event.sourceId, event.error);
+                return;
+            }
+
+            console.warn("BusOwl map tile or style error", event.sourceId ?? "style", event.error);
+            setTileWarning(true);
+        });
+        map.on("sourcedata", event => {
+            if (tileWarningActive && event.tile?.state === "loaded") {
+                setTileWarning(false);
             }
         });
     } catch (error) {
@@ -55,6 +116,12 @@ export function setRoute(route, variantId) {
     }
 
     activeVariantId = variantId;
+    homeViewData = undefined;
+    homePickerActive = false;
+    pickerData = undefined;
+    lastPickerFlyKey = undefined;
+    clearHomeLayers();
+    clearPickerLayers();
     if (!map || !routeData || !map.getSource("route-line") || !map.getSource("route-stops")) {
         return;
     }
@@ -83,10 +150,83 @@ export function setRoute(route, variantId) {
     fitRoute();
 }
 
+export function setHomeView(
+    currentLatitude,
+    currentLongitude,
+    currentRadiusMeters,
+    homeLatitude,
+    homeLongitude,
+    homeRadiusMeters,
+    homeStops,
+    routes,
+    fit = true) {
+    homeViewData = {
+        currentLatitude,
+        currentLongitude,
+        currentRadiusMeters,
+        homeLatitude,
+        homeLongitude,
+        homeRadiusMeters,
+        homeStops: Array.isArray(homeStops) ? homeStops : [],
+        routes: Array.isArray(routes) ? routes : []
+    };
+    homePickerActive = false;
+    pickerData = undefined;
+    lastPickerFlyKey = undefined;
+    clearPickerLayers();
+    clearRouteLayers();
+    if (!map || !map.getSource("home-routes-line")) {
+        return;
+    }
+
+    applyHomeViewData(fit);
+}
+
+export function setHomePicker(active, latitude, longitude, radiusMeters, stops) {
+    homePickerActive = Boolean(active);
+    if (!homePickerActive) {
+        pickerData = undefined;
+        lastPickerFlyKey = undefined;
+        clearPickerLayers();
+        return;
+    }
+
+    const hasCenter = Number.isFinite(latitude) && Number.isFinite(longitude);
+    pickerData = {
+        latitude: hasCenter ? latitude : undefined,
+        longitude: hasCenter ? longitude : undefined,
+        radiusMeters: Number.isFinite(radiusMeters) ? radiusMeters : 250,
+        stops: Array.isArray(stops) ? stops : []
+    };
+    if (!map || !map.getSource("picker-area")) {
+        return;
+    }
+
+    clearRouteLayers();
+    clearHomeLayers();
+    applyPickerData();
+    if (hasCenter) {
+        const flyKey = `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+        if (flyKey !== lastPickerFlyKey) {
+            lastPickerFlyKey = flyKey;
+            map.flyTo({ center: [longitude, latitude], zoom: Math.max(map.getZoom(), 13), duration: 500 });
+        }
+    }
+}
+
 export function fitRoute() {
+    if (!map) {
+        return;
+    }
+
+    if (homeViewData) {
+        fitHomeBounds(homeViewData.bounds ?? []);
+        return;
+    }
+
     const variant = routeData?.variants.find(
         item => (item.variantId ?? item.id) === activeVariantId);
-    if (!map || !variant) {
+    if (!variant) {
         return;
     }
 
@@ -95,17 +235,29 @@ export function fitRoute() {
         return;
     }
 
+    fitHomeBounds(coordinates);
+}
+
+function fitHomeBounds(coordinates) {
+    if (!map || coordinates.length === 0) {
+        return;
+    }
+
     const bounds = coordinates.reduce(
         (value, coordinate) => value.extend(coordinate),
         new LngLatBounds(coordinates[0], coordinates[0]));
-    map.fitBounds(bounds, { padding: routePadding, maxZoom: 14, duration: 500 });
+    map.fitBounds(bounds, { padding: routePadding, maxZoom: 15, duration: 500 });
 }
 
 function getVariantGeometry(variant) {
-    return variant.geometry.map(line => line.map(coordinate =>
+    return (variant.geometry ?? []).map(line => (line ?? []).map(coordinate =>
         Array.isArray(coordinate)
             ? coordinate
-            : [coordinate.longitude, coordinate.latitude]));
+            : [coordinate.longitude, coordinate.latitude])
+        .filter(coordinate =>
+            Array.isArray(coordinate) &&
+            Number.isFinite(coordinate[0]) &&
+            Number.isFinite(coordinate[1])));
 }
 
 export function setVehicles(vehicles) {
@@ -191,17 +343,24 @@ export function centreOnLocation(latitude, longitude) {
         return;
     }
 
-    const coordinates = [longitude, latitude];
-    if (!locationMarker) {
-        locationMarker = document.createElement("div");
-        locationMarker.className = "user-location-marker";
-        locationMarker.setAttribute("aria-label", "Your current location");
-        locationMarker.setAttribute("role", "img");
-        locationMarker = new Marker({ element: locationMarker });
+    updateLocationMarker(latitude, longitude);
+    map.flyTo({ center: [longitude, latitude], zoom: Math.max(map.getZoom(), 14), duration: 700 });
+}
+
+function updateLocationMarker(latitude, longitude) {
+    if (!map || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        return;
     }
 
-    locationMarker.setLngLat(coordinates).addTo(map);
-    map.flyTo({ center: coordinates, zoom: Math.max(map.getZoom(), 14), duration: 700 });
+    if (!locationMarker) {
+        const element = document.createElement("div");
+        element.className = "user-location-marker";
+        element.setAttribute("aria-label", "Your current location");
+        element.setAttribute("role", "img");
+        locationMarker = new Marker({ element });
+    }
+
+    locationMarker.setLngLat([longitude, latitude]).addTo(map);
 }
 
 export function dispose() {
@@ -221,13 +380,20 @@ export function dispose() {
     map?.remove();
     map = undefined;
     routeData = undefined;
+    homeViewData = undefined;
+    pickerData = undefined;
+    homePickerActive = false;
+    lastPickerFlyKey = undefined;
     statusCallback = undefined;
+    pickCallback = undefined;
+    tileStatusCallback = undefined;
+    tileWarningActive = false;
 }
 
 function addRouteLayers() {
     map.addSource("route-line", {
         type: "geojson",
-        data: { type: "FeatureCollection", features: [] }
+        data: emptyFeatureCollection()
     });
     map.addLayer({
         id: "route-line-casing",
@@ -245,7 +411,7 @@ function addRouteLayers() {
     });
     map.addSource("route-stops", {
         type: "geojson",
-        data: { type: "FeatureCollection", features: [] }
+        data: emptyFeatureCollection()
     });
     map.addLayer({
         id: "route-stop-circles",
@@ -277,6 +443,10 @@ function addRouteLayers() {
         }
     });
     map.on("click", "route-stop-circles", event => {
+        if (homePickerActive) {
+            return;
+        }
+
         const feature = event.features?.[0];
         if (!feature) {
             return;
@@ -288,6 +458,344 @@ function addRouteLayers() {
             .setText(`${feature.properties.sequence}. ${feature.properties.name}`)
             .addTo(map);
     });
+}
+
+function addHomeLayers() {
+    map.addSource("home-area", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "home-area-fill",
+        type: "fill",
+        source: "home-area",
+        paint: { "fill-color": "#15803d", "fill-opacity": 0.08 }
+    });
+    map.addLayer({
+        id: "home-area-line",
+        type: "line",
+        source: "home-area",
+        paint: { "line-color": "#15803d", "line-width": 2 }
+    });
+    map.addSource("current-area", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "current-area-fill",
+        type: "fill",
+        source: "current-area",
+        paint: { "fill-color": "#1677ff", "fill-opacity": 0.08 }
+    });
+    map.addLayer({
+        id: "current-area-line",
+        type: "line",
+        source: "current-area",
+        paint: { "line-color": "#1677ff", "line-width": 2, "line-dasharray": [2, 2] }
+    });
+    map.addSource("home-routes-line", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "home-routes-line-casing",
+        type: "line",
+        source: "home-routes-line",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.9 }
+    });
+    map.addLayer({
+        id: "home-routes-line",
+        type: "line",
+        source: "home-routes-line",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["get", "color"], "line-width": 5 }
+    });
+    map.addSource("home-stops", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "home-stop-circles",
+        type: "circle",
+        source: "home-stops",
+        paint: {
+            "circle-radius": 5,
+            "circle-color": "#ffffff",
+            "circle-stroke-color": "#15803d",
+            "circle-stroke-width": 2.5
+        }
+    });
+    map.addLayer({
+        id: "home-stop-labels",
+        type: "symbol",
+        source: "home-stops",
+        minzoom: 14,
+        layout: {
+            "text-field": ["get", "name"],
+            "text-size": 11,
+            "text-offset": [0, 1.2],
+            "text-anchor": "top",
+            "text-allow-overlap": false
+        },
+        paint: {
+            "text-color": "#17324d",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+        }
+    });
+    map.addSource("home-center", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "home-center-circle",
+        type: "circle",
+        source: "home-center",
+        paint: {
+            "circle-radius": 7,
+            "circle-color": "#15803d",
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 2
+        }
+    });
+    map.addSource("picker-area", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "picker-area-fill",
+        type: "fill",
+        source: "picker-area",
+        paint: { "fill-color": "#d97706", "fill-opacity": 0.1 }
+    });
+    map.addLayer({
+        id: "picker-area-line",
+        type: "line",
+        source: "picker-area",
+        paint: { "line-color": "#d97706", "line-width": 2 }
+    });
+    map.addSource("picker-stops", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "picker-stop-circles",
+        type: "circle",
+        source: "picker-stops",
+        paint: {
+            "circle-radius": 4.5,
+            "circle-color": "#ffffff",
+            "circle-stroke-color": "#d97706",
+            "circle-stroke-width": 2
+        }
+    });
+    map.addLayer({
+        id: "picker-stop-labels",
+        type: "symbol",
+        source: "picker-stops",
+        minzoom: 14,
+        layout: {
+            "text-field": ["get", "name"],
+            "text-size": 11,
+            "text-offset": [0, 1.2],
+            "text-anchor": "top",
+            "text-allow-overlap": false
+        },
+        paint: {
+            "text-color": "#17324d",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.5
+        }
+    });
+    map.addSource("picker-center", { type: "geojson", data: emptyFeatureCollection() });
+    map.addLayer({
+        id: "picker-center-circle",
+        type: "circle",
+        source: "picker-center",
+        paint: {
+            "circle-radius": 7,
+            "circle-color": "#d97706",
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 2
+        }
+    });
+    map.on("click", "home-stop-circles", event => showStopPopup(event));
+    map.on("click", "picker-stop-circles", event => showStopPopup(event));
+}
+
+function applyHomeViewData(fit) {
+    if (!map || !homeViewData || !map.getSource("home-routes-line")) {
+        return;
+    }
+
+    const {
+        currentLatitude,
+        currentLongitude,
+        currentRadiusMeters,
+        homeLatitude,
+        homeLongitude,
+        homeRadiusMeters,
+        homeStops,
+        routes
+    } = homeViewData;
+    const routeFeatures = [];
+    const boundsCoordinates = [];
+    routes.forEach((route, routeIndex) => {
+        const color = homeRouteColors[routeIndex % homeRouteColors.length];
+        for (const variant of route.variants ?? []) {
+            const lines = getVariantGeometry(variant);
+            const coordinates = lines.flat(1);
+            if (coordinates.length === 0) {
+                continue;
+            }
+
+            routeFeatures.push({
+                type: "Feature",
+                properties: { routeId: route.routeId, direction: variant.direction, color },
+                geometry: { type: "MultiLineString", coordinates: lines }
+            });
+            boundsCoordinates.push(...coordinates);
+        }
+    });
+
+    const homeArea = createCirclePolygon(homeLatitude, homeLongitude, homeRadiusMeters);
+    const currentArea = createCirclePolygon(currentLatitude, currentLongitude, currentRadiusMeters);
+    if (homeArea) {
+        boundsCoordinates.push(...homeArea.coordinates[0]);
+    }
+    if (currentArea) {
+        boundsCoordinates.push(...currentArea.coordinates[0]);
+    }
+
+    const stopFeatures = homeStops
+        .filter(stop => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude))
+        .map(stop => {
+            boundsCoordinates.push([stop.longitude, stop.latitude]);
+            return {
+                type: "Feature",
+                properties: {
+                    id: stop.stopId,
+                    name: stop.name,
+                    lines: (stop.lineIds ?? []).join(", ")
+                },
+                geometry: { type: "Point", coordinates: [stop.longitude, stop.latitude] }
+            };
+        });
+
+    homeViewData.bounds = boundsCoordinates;
+    setSourceData("home-routes-line", { type: "FeatureCollection", features: routeFeatures });
+    setSourceData("home-stops", { type: "FeatureCollection", features: stopFeatures });
+    setSourceData("home-area", featureCollection(homeArea
+        ? { type: "Feature", properties: {}, geometry: homeArea }
+        : undefined));
+    setSourceData("current-area", featureCollection(currentArea
+        ? { type: "Feature", properties: {}, geometry: currentArea }
+        : undefined));
+    setSourceData("home-center", featureCollection(
+        Number.isFinite(homeLatitude) && Number.isFinite(homeLongitude)
+            ? {
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: [homeLongitude, homeLatitude] }
+            }
+            : undefined));
+    updateLocationMarker(currentLatitude, currentLongitude);
+
+    if (fit) {
+        fitHomeBounds(boundsCoordinates);
+    }
+}
+
+function applyPickerData() {
+    if (!map || !pickerData || !map.getSource("picker-area")) {
+        return;
+    }
+
+    const { latitude, longitude, radiusMeters, stops } = pickerData;
+    const hasCenter = Number.isFinite(latitude) && Number.isFinite(longitude);
+    const area = hasCenter ? createCirclePolygon(latitude, longitude, radiusMeters) : undefined;
+    setSourceData("picker-area", featureCollection(area
+        ? { type: "Feature", properties: {}, geometry: area }
+        : undefined));
+    setSourceData("picker-center", featureCollection(hasCenter
+        ? {
+            type: "Feature",
+            properties: {},
+            geometry: { type: "Point", coordinates: [longitude, latitude] }
+        }
+        : undefined));
+    setSourceData("picker-stops", {
+        type: "FeatureCollection",
+        features: stops
+            .filter(stop => Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude))
+            .map(stop => ({
+                type: "Feature",
+                properties: {
+                    id: stop.stopId,
+                    name: stop.name,
+                    lines: (stop.lineIds ?? []).join(", ")
+                },
+                geometry: { type: "Point", coordinates: [stop.longitude, stop.latitude] }
+            }))
+    });
+}
+
+function clearRouteLayers() {
+    setSourceData("route-line", emptyFeatureCollection());
+    setSourceData("route-stops", emptyFeatureCollection());
+}
+
+function clearHomeLayers() {
+    for (const sourceId of ["home-area", "current-area", "home-routes-line", "home-stops", "home-center"]) {
+        setSourceData(sourceId, emptyFeatureCollection());
+    }
+}
+
+function clearPickerLayers() {
+    for (const sourceId of ["picker-area", "picker-center", "picker-stops"]) {
+        setSourceData(sourceId, emptyFeatureCollection());
+    }
+}
+
+function setSourceData(sourceId, data) {
+    const source = map?.getSource(sourceId);
+    if (source) {
+        source.setData(data);
+    }
+}
+
+function emptyFeatureCollection() {
+    return { type: "FeatureCollection", features: [] };
+}
+
+function featureCollection(feature) {
+    return feature
+        ? { type: "FeatureCollection", features: [feature] }
+        : emptyFeatureCollection();
+}
+
+function createCirclePolygon(latitude, longitude, radiusMeters) {
+    if (!Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        !Number.isFinite(radiusMeters) ||
+        radiusMeters <= 0) {
+        return undefined;
+    }
+
+    const steps = 64;
+    const metersPerDegreeLatitude = 111_320;
+    const metersPerDegreeLongitude = Math.max(
+        1,
+        111_320 * Math.cos(latitude * Math.PI / 180));
+    const deltaLatitude = radiusMeters / metersPerDegreeLatitude;
+    const deltaLongitude = radiusMeters / metersPerDegreeLongitude;
+    const ring = [];
+    for (let index = 0; index <= steps; index += 1) {
+        const angle = (2 * Math.PI * index) / steps;
+        ring.push([
+            longitude + deltaLongitude * Math.cos(angle),
+            latitude + deltaLatitude * Math.sin(angle)
+        ]);
+    }
+
+    return { type: "Polygon", coordinates: [ring] };
+}
+
+function showStopPopup(event) {
+    const feature = event.features?.[0];
+    if (!feature) {
+        return;
+    }
+
+    const coordinates = feature.geometry.coordinates.slice();
+    const lines = feature.properties.lines;
+    const text = lines
+        ? `${feature.properties.name}\nRoutes: ${lines}`
+        : feature.properties.name;
+    new Popup()
+        .setLngLat(coordinates)
+        .setText(text)
+        .addTo(map);
 }
 
 function createVehicleMarkerElement(vehicle) {
@@ -390,6 +898,20 @@ function createVehiclePopupContent(vehicle) {
         `${vehicle.isStale ? "STALE · " : ""}GPS observed ${ageLabel}`
     ].join("\n");
     return content;
+}
+
+function isAbortError(error) {
+    return error.name === "AbortError" ||
+        /aborted|cancelled|canceled/i.test(String(error.message ?? ""));
+}
+
+function setTileWarning(unavailable) {
+    if (tileWarningActive === unavailable) {
+        return;
+    }
+
+    tileWarningActive = unavailable;
+    tileStatusCallback?.invokeMethodAsync("OnTileStatusChanged", unavailable);
 }
 
 function notifyStatus(status) {

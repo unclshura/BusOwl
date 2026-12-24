@@ -444,6 +444,157 @@ input:focus-visible {
     font-size: 0.8rem;
 }
 
+.route-chip--home {
+    border-left: 4px solid #15803d;
+}
+
+.route-chip--home strong {
+    color: #146c37;
+}
+
+.favourite-slot.is-active {
+    border-style: solid;
+    border-color: #1769aa;
+    background: #e8f2fb;
+    color: #17324d;
+}
+
+.favourite-slot--home {
+    border-color: #6da58a;
+}
+
+.favourite-slot--home.is-active {
+    border-color: #15803d;
+    background: #e7f5ec;
+}
+
+.favourite-slot--home span {
+    color: #146c37;
+}
+
+.map-status--error {
+    background: #fff1ef;
+    color: #8c2f25;
+}
+
+.home-panel label {
+    display: block;
+    margin: 16px 0 6px;
+    font-size: 0.88rem;
+    font-weight: 650;
+}
+
+.home-help,
+.home-coordinates,
+.home-stop-count {
+    margin: 10px 0 0;
+    color: #536779;
+    font-size: 0.86rem;
+}
+
+.home-coordinates {
+    color: #17324d;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.home-location-button,
+.clear-home {
+    min-height: 42px;
+    padding: 0 12px;
+    border: 1px solid #d5dee5;
+    border-radius: 10px;
+    background: #f7fafc;
+    color: #17324d;
+    cursor: pointer;
+}
+
+.home-location-button {
+    width: 100%;
+    margin-top: 12px;
+    font-weight: 650;
+}
+
+.home-location-button:hover:not(:disabled),
+.clear-home:hover:not(:disabled) {
+    background: #edf4f8;
+}
+
+.home-location-button:disabled,
+.clear-home:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.home-radius-slider {
+    width: 100%;
+    accent-color: #15803d;
+}
+
+.home-radius-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.home-radius-row input {
+    width: 96px;
+    min-height: 40px;
+    padding: 6px 9px;
+    border: 1px solid #aebbc5;
+    border-radius: 9px;
+}
+
+.home-radius-row span {
+    color: #536779;
+    font-size: 0.85rem;
+}
+
+.home-error {
+    margin: 10px 0 0;
+    color: #8c2f25;
+    font-size: 0.85rem;
+}
+
+.home-stop-list {
+    display: grid;
+    gap: 6px;
+    max-height: 190px;
+    margin: 10px 0 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.home-stop-list li {
+    display: grid;
+    gap: 2px;
+    padding: 8px 10px;
+    border: 1px solid #e1e9ee;
+    border-radius: 9px;
+    background: #f7fafc;
+}
+
+.home-stop-list strong {
+    font-size: 0.88rem;
+}
+
+.home-stop-list span {
+    color: #536779;
+    font-size: 0.78rem;
+}
+
+.home-panel .confirmation-actions {
+    margin-top: 14px;
+}
+
+.clear-home {
+    width: 100%;
+    margin-top: 8px;
+    color: #8c2f25;
+}
+
 .user-location-marker {
     width: 20px;
     height: 20px;

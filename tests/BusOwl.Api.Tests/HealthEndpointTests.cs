@@ -58,6 +58,109 @@ public sealed class HealthEndpointTests
         Assert.AreEqual(HttpStatusCode.OK, anotherRouteResponse.StatusCode);
     }
 
+    [TestMethod]
+    public async Task StopEndpointReturnsStopsAndRejectsInvalidParameters()
+    {
+        await using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IStopCatalogClient>();
+                    services.AddSingleton<IStopCatalogClient>(new StubStopCatalogClient());
+                });
+            });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/stops?lat=51.5&lon=0&radius=100");
+        var body = await response.Content.ReadAsStringAsync();
+        using var invalid = await client.GetAsync("/api/stops?lat=91&lon=0&radius=100");
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        StringAssert.Contains(body, "\"stopId\":\"STOP-1\"");
+        StringAssert.Contains(body, "\"radiusMeters\":100");
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task HomeEndpointReturnsHomeViewAndRejectsInvalidParameters()
+    {
+        var stub = new StubHomeRouteService();
+        await using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IHomeRouteService>();
+                    services.AddSingleton<IHomeRouteService>(stub);
+                });
+            });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(
+            "/api/home?lat=51.5&lon=0&homeLat=51.51&homeLon=0&homeRadius=250");
+        using var invalid = await client.GetAsync(
+            "/api/home?lat=51.5&lon=0&homeLat=51.51&homeLon=0&homeRadius=1001");
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.IsNotNull(stub.Request);
+        Assert.AreEqual(100, stub.Request.CurrentRadiusMeters);
+        Assert.AreEqual(250, stub.Request.HomeRadiusMeters);
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.AreEqual(1, stub.CallCount);
+    }
+
+    private sealed class StubStopCatalogClient : IStopCatalogClient
+    {
+        public Task<IReadOnlyList<BusStopDto>> SearchStopsAsync(
+            double latitude,
+            double longitude,
+            int radiusMeters,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<BusStopDto>>(
+            [
+                new BusStopDto(
+                    "STOP-1",
+                    "Central",
+                    latitude,
+                    longitude,
+                    12.5,
+                    ["42"])
+            ]);
+    }
+
+    private sealed class StubHomeRouteService : IHomeRouteService
+    {
+        public HomeViewRequest? Request { get; private set; }
+
+        public int CallCount { get; private set; }
+
+        public Task<HomeViewDto> GetHomeViewAsync(
+            HomeViewRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            Request = request;
+            return Task.FromResult(new HomeViewDto(
+                request.CurrentLatitude,
+                request.CurrentLongitude,
+                request.CurrentRadiusMeters,
+                request.HomeLatitude,
+                request.HomeLongitude,
+                request.HomeRadiusMeters,
+                [],
+                [],
+                [],
+                [],
+                [],
+                null,
+                true,
+                "No buses are currently heading towards home on the matched routes."));
+        }
+    }
+
     private sealed class StubRouteCatalogClient : IRouteCatalogClient
     {
         public Task<IReadOnlyList<RouteSearchResultDto>> SearchAsync(

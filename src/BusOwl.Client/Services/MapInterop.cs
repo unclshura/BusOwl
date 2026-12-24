@@ -8,11 +8,33 @@ public interface IMapInterop
     ValueTask InitialiseAsync(
         string containerId,
         Func<string, Task> onStatusChanged,
+        Func<double, double, Task> onMapPicked,
+        Func<bool, Task> onTileStatusChanged,
         CancellationToken cancellationToken = default);
 
     ValueTask SetRouteAsync(
         RouteDetailsDto route,
         string variantId,
+        CancellationToken cancellationToken = default);
+
+    ValueTask SetHomeViewAsync(
+        double currentLatitude,
+        double currentLongitude,
+        int currentRadiusMeters,
+        double homeLatitude,
+        double homeLongitude,
+        int homeRadiusMeters,
+        IReadOnlyList<BusStopDto> homeStops,
+        IReadOnlyList<RouteDetailsDto> routes,
+        bool fit = true,
+        CancellationToken cancellationToken = default);
+
+    ValueTask SetHomePickerAsync(
+        bool active,
+        double? latitude,
+        double? longitude,
+        int radiusMeters,
+        IReadOnlyList<BusStopDto> stops,
         CancellationToken cancellationToken = default);
 
     ValueTask SetVehiclesAsync(
@@ -33,14 +55,32 @@ public sealed class MapStatusCallback(Func<string, Task> onStatusChanged)
     public Task OnStatusChanged(string status) => onStatusChanged(status);
 }
 
+public sealed class MapPickCallback(Func<double, double, Task> onMapPicked)
+{
+    [JSInvokable]
+    public Task OnMapPicked(double latitude, double longitude) =>
+        onMapPicked(latitude, longitude);
+}
+
+public sealed class MapTileStatusCallback(Func<bool, Task> onTileStatusChanged)
+{
+    [JSInvokable]
+    public Task OnTileStatusChanged(bool tilesUnavailable) =>
+        onTileStatusChanged(tilesUnavailable);
+}
+
 public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDisposable
 {
     private IJSObjectReference? _module;
     private DotNetObjectReference<MapStatusCallback>? _statusCallback;
+    private DotNetObjectReference<MapPickCallback>? _pickCallback;
+    private DotNetObjectReference<MapTileStatusCallback>? _tileStatusCallback;
 
     public async ValueTask InitialiseAsync(
         string containerId,
         Func<string, Task> onStatusChanged,
+        Func<double, double, Task> onMapPicked,
+        Func<bool, Task> onTileStatusChanged,
         CancellationToken cancellationToken = default)
     {
         try
@@ -50,12 +90,17 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
                 cancellationToken,
                 "./js/mapInterop.js");
             _statusCallback = DotNetObjectReference.Create(new MapStatusCallback(onStatusChanged));
+            _pickCallback = DotNetObjectReference.Create(new MapPickCallback(onMapPicked));
+            _tileStatusCallback = DotNetObjectReference.Create(
+                new MapTileStatusCallback(onTileStatusChanged));
 
             await _module.InvokeVoidAsync(
                 "initialise",
                 cancellationToken,
                 containerId,
-                _statusCallback);
+                _statusCallback,
+                _pickCallback,
+                _tileStatusCallback);
         }
         catch (JSException)
         {
@@ -73,6 +118,70 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
             try
             {
                 await _module.InvokeVoidAsync("setRoute", cancellationToken, route, variantId);
+            }
+            catch (JSException)
+            {
+                throw;
+            }
+        }
+    }
+
+    public async ValueTask SetHomeViewAsync(
+        double currentLatitude,
+        double currentLongitude,
+        int currentRadiusMeters,
+        double homeLatitude,
+        double homeLongitude,
+        int homeRadiusMeters,
+        IReadOnlyList<BusStopDto> homeStops,
+        IReadOnlyList<RouteDetailsDto> routes,
+        bool fit = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync(
+                    "setHomeView",
+                    cancellationToken,
+                    currentLatitude,
+                    currentLongitude,
+                    currentRadiusMeters,
+                    homeLatitude,
+                    homeLongitude,
+                    homeRadiusMeters,
+                    homeStops,
+                    routes,
+                    fit);
+            }
+            catch (JSException)
+            {
+                throw;
+            }
+        }
+    }
+
+    public async ValueTask SetHomePickerAsync(
+        bool active,
+        double? latitude,
+        double? longitude,
+        int radiusMeters,
+        IReadOnlyList<BusStopDto> stops,
+        CancellationToken cancellationToken = default)
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync(
+                    "setHomePicker",
+                    cancellationToken,
+                    active,
+                    latitude,
+                    longitude,
+                    radiusMeters,
+                    stops);
             }
             catch (JSException)
             {
@@ -151,5 +260,7 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
         }
 
         _statusCallback?.Dispose();
+        _pickCallback?.Dispose();
+        _tileStatusCallback?.Dispose();
     }
 }
