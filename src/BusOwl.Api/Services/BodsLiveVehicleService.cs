@@ -18,10 +18,23 @@ public sealed partial class BodsLiveVehicleService(
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private CachedFeed _cachedFeed = CachedFeed.Empty;
 
-    public async Task<LiveVehicleFeedDto> GetVehiclesAsync(
+    public Task<LiveVehicleFeedDto> GetVehiclesAsync(
         RouteDetailsDto route,
         string variantId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        GetVehiclesCoreAsync(route, variantId, includeOppositeDirection: false, cancellationToken);
+
+    public Task<LiveVehicleFeedDto> GetVehiclesForRouteAsync(
+        RouteDetailsDto route,
+        string selectedVariantId,
+        CancellationToken cancellationToken = default) =>
+        GetVehiclesCoreAsync(route, selectedVariantId, includeOppositeDirection: true, cancellationToken);
+
+    private async Task<LiveVehicleFeedDto> GetVehiclesCoreAsync(
+        RouteDetailsDto route,
+        string variantId,
+        bool includeOppositeDirection,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(route);
         if (!route.Variants.Any(variant =>
@@ -44,7 +57,9 @@ public sealed partial class BodsLiveVehicleService(
             .OrderByDescending(position => position.RecordedAtUtc)
             .DistinctBy(position => position.VehicleId, StringComparer.OrdinalIgnoreCase)
             .Select(position => (Position: position, VariantId: ResolveVariant(position, route)))
-            .Where(item => item.VariantId == variantId)
+            .Where(item => item.VariantId is not null &&
+                (includeOppositeDirection ||
+                    string.Equals(item.VariantId, variantId, StringComparison.OrdinalIgnoreCase)))
             .Select(item => ToDto(item.Position, route.RouteId, item.VariantId!, now))
             .OfType<LiveVehicleDto>()
             .OrderBy(vehicle => vehicle.VehicleId, StringComparer.Ordinal)

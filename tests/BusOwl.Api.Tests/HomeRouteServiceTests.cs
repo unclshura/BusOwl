@@ -248,5 +248,11 @@ public sealed class HomeRouteServiceTests
             CallCount++;
             return Task.FromResult(feed(route, variantId));
         }
+
+        public Task<LiveVehicleFeedDto> GetVehiclesForRouteAsync(
+            RouteDetailsDto route,
+            string selectedVariantId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }

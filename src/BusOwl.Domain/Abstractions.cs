@@ -15,6 +15,11 @@ public interface ILiveVehicleService
         RouteDetailsDto route,
         string variantId,
         CancellationToken cancellationToken = default);
+
+    Task<LiveVehicleFeedDto> GetVehiclesForRouteAsync(
+        RouteDetailsDto route,
+        string selectedVariantId,
+        CancellationToken cancellationToken = default);
 }
 
 public static class LiveVehicleFreshness

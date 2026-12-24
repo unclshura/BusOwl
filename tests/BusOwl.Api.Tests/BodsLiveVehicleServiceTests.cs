@@ -69,6 +69,39 @@ public sealed class BodsLiveVehicleServiceTests
     }
 
     [TestMethod]
+    public async Task GetVehiclesForRouteAsyncReturnsBothDirectionsWithResolvedVariantIds()
+    {
+        var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+        var feedClient = new StubBodsVehicleFeedClient(
+        [
+            Position("IN-LIVE", "STOP-B", "North Terminal", "1", now.AddSeconds(-10)),
+            Position("OUT-LIVE", "STOP-A", "South Terminal", "2", now.AddSeconds(-12)),
+            Position("AMBIGUOUS", null, "Central", "2", now.AddSeconds(-10)),
+            Position("CONFLICT", "STOP-B", "South Terminal", "2", now.AddSeconds(-10))
+        ]);
+        var service = new BodsLiveVehicleService(
+            feedClient,
+            new FixedTimeProvider(now),
+            NullLogger<BodsLiveVehicleService>.Instance);
+        var route = CreateRoute(
+            "42",
+            ("inbound", "North Terminal", "STOP-B"),
+            ("outbound", "South Terminal", "STOP-A"));
+
+        var feed = await service.GetVehiclesForRouteAsync(route, "inbound");
+
+        Assert.AreEqual(2, feed.Vehicles.Count);
+        Assert.AreEqual(
+            "inbound",
+            feed.Vehicles.Single(vehicle => vehicle.VehicleId == "IN-LIVE").VariantId);
+        Assert.AreEqual(
+            "outbound",
+            feed.Vehicles.Single(vehicle => vehicle.VehicleId == "OUT-LIVE").VariantId);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => service.GetVehiclesForRouteAsync(route, "sideways"));
+    }
+
+    [TestMethod]
     public async Task GetVehiclesAsyncKeepsMissingBusesStaleUntilThreeMinutesAfterTheirLastPosition()
     {
         var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);

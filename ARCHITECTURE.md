@@ -70,8 +70,9 @@ The route ID is validated before provider requests. Provider responses are parse
 2. `BodsLiveVehicleService` maintains a process-wide in-memory snapshot and serializes refreshes. The shared BODS request is refreshed at most once per 15-second interval while requests are active.
 3. `BodsSiriClient` reads `Bods:ApiKey` from server configuration and requests the London TfL operator (`TFLO`) SIRI-VM feed from BODS. The XML parser prohibits DTD processing, applies document-size limits and drops records with invalid identity, timestamp or coordinates.
 4. The service retains the latest acceptable position per operator, published line and vehicle. Missing vehicles stay at their last position for up to three minutes; positions older than one minute are marked stale. Data more than 30 seconds in the future or older than three minutes is discarded.
-5. The requested route variant is resolved from its terminal stop reference and/or destination name. Numeric BODS `DirectionRef` is retained as provider metadata and is not interpreted as inbound/outbound. If route evidence is ambiguous or conflicts, the vehicle is omitted rather than assigned an unsafe direction.
-6. The API returns a `LiveVehicleFeedDto` and an ETag. The browser sends `If-None-Match` on later polls and reuses its last feed when the API responds `304 Not Modified`.
+5. Each vehicle's route variant is resolved from its terminal stop reference and/or destination name. Numeric BODS `DirectionRef` is retained as provider metadata and is not interpreted as inbound/outbound. If route evidence is ambiguous or conflicts, the vehicle is omitted rather than assigned an unsafe direction.
+6. The route vehicles endpoint returns vehicles resolved to every variant of the route, including the opposite direction. The browser displays vehicles matching the selected direction in red and vehicles in the opposite direction in blue; stale vehicles remain grey. Home mode continues to request only the matched variant feeds.
+7. The API returns a `LiveVehicleFeedDto` and an ETag. The browser sends `If-None-Match` on later polls and reuses its last feed when the API responds `304 Not Modified`.
 
 Vehicle positions are BODS GPS observations, not TfL arrival-prediction coordinates. The map animates marker movement between snapshots and indicates stale vehicles; a failure to refresh is surfaced in the status overlay.
 
@@ -97,7 +98,7 @@ Vehicle positions are BODS GPS observations, not TfL arrival-prediction coordina
 | --- | --- | --- |
 | `GET` | `/api/routes?query={query}` | Search TfL bus routes |
 | `GET` | `/api/routes/{routeId}` | Get route variants, stops and geometry |
-| `GET` | `/api/vehicles/{routeId}/{variantId}` | Get current live vehicle feed for `inbound` or `outbound`; supports ETag/304 |
+| `GET` | `/api/vehicles/{routeId}/{variantId}` | Get current live vehicle feed for `inbound` or `outbound`, including resolved vehicles in both directions; supports ETag/304 |
 | `GET` | `/api/stops?lat={lat}&lon={lon}&radius={m}` | Search TfL bus stops within a radius (25–1000 m) |
 | `GET` | `/api/home?lat={lat}&lon={lon}&radius={m}&homeLat={lat}&homeLon={lon}&homeRadius={m}` | Match routes between the current area and home stops and return matched geometry and vehicles towards home |
 | `GET` | `/health/live` | Liveness probe |

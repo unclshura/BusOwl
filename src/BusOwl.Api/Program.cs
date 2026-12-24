@@ -126,7 +126,7 @@ app.MapGet(
             return Results.NotFound();
         }
 
-        var feed = await liveVehicleService.GetVehiclesAsync(
+        var feed = await liveVehicleService.GetVehiclesForRouteAsync(
             route,
             variantId,
             cancellationToken);

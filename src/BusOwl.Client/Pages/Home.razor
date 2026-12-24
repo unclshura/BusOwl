@@ -1147,7 +1147,9 @@
                     view.Routes,
                     fit,
                     cancellationToken);
-                await MapInterop.SetVehiclesAsync(view.Vehicles, cancellationToken);
+                await MapInterop.SetVehiclesAsync(
+                    view.Vehicles,
+                    cancellationToken: cancellationToken);
             }
 
             _vehicleStatus = _homeSearchLatitude is null
@@ -1684,7 +1686,7 @@
                 _routeId,
                 _variantId,
                 cancellationToken);
-            await MapInterop.SetVehiclesAsync(feed.Vehicles, cancellationToken);
+            await MapInterop.SetVehiclesAsync(feed.Vehicles, _variantId, cancellationToken);
             _vehicleStatus = DescribeVehicleFeed(feed);
         }
         catch (Exception exception) when (
@@ -1699,7 +1701,10 @@
                 : "Live vehicle feed unavailable · retrying automatically.";
             try
             {
-                await MapInterop.SetVehiclesAsync([], cancellationToken);
+                await MapInterop.SetVehiclesAsync(
+                    [],
+                    selectedVariantId: null,
+                    cancellationToken);
             }
             catch (JSException mapException)
             {
@@ -1734,7 +1739,7 @@
 
         if (feed.Vehicles.Count == 0)
         {
-            return "No current buses reported for this direction.";
+            return "No current buses reported for this route.";
         }
 
         var status = $"{liveCount} live bus{(liveCount == 1 ? string.Empty : "es")}";

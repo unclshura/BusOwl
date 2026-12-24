@@ -560,6 +560,11 @@ input:focus-visible {
     transform: rotate(-45deg);
 }
 
+.bus-marker--opposite .bus-marker-face {
+    background: #218e98;
+    --bus-marker-window: #15565c;
+}
+
 .bus-marker--stale .bus-marker-face {
     background: #7d8790;
     opacity: 0.7;

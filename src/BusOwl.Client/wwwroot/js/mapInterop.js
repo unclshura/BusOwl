@@ -274,7 +274,7 @@ function getVariantGeometry(variant) {
             Number.isFinite(coordinate[1])));
 }
 
-export function setVehicles(vehicles) {
+export function setVehicles(vehicles, selectedVariantId) {
     if (!map) {
         return;
     }
@@ -293,7 +293,7 @@ export function setVehicles(vehicles) {
         const target = [vehicle.longitude, vehicle.latitude];
         let entry = vehicleMarkers.get(vehicle.vehicleId);
         if (!entry) {
-            const element = createVehicleMarkerElement(vehicle);
+            const element = createVehicleMarkerElement(vehicle, selectedVariantId);
             const marker = new Marker({
                 element,
                 anchor: "center",
@@ -328,7 +328,7 @@ export function setVehicles(vehicles) {
             entry.marker.setRotation(getVehicleBearing(vehicle));
         }
 
-        updateVehicleMarkerElement(entry, vehicle);
+        updateVehicleMarkerElement(entry, vehicle, selectedVariantId);
         if (vehiclePopupId === vehicle.vehicleId) {
             updateVehiclePopup(entry);
         }
@@ -813,22 +813,33 @@ function showStopPopup(event) {
         .addTo(map);
 }
 
-function createVehicleMarkerElement(vehicle) {
+function createVehicleMarkerElement(vehicle, selectedVariantId) {
     const element = document.createElement("button");
     element.type = "button";
     element.className = "bus-marker";
     element.innerHTML = '<span class="bus-marker-face"><span class="bus-marker-route"></span></span>';
-    updateVehicleMarkerElement({ element }, vehicle);
+    updateVehicleMarkerElement({ element }, vehicle, selectedVariantId);
     return element;
 }
 
-function updateVehicleMarkerElement(entry, vehicle) {
+function updateVehicleMarkerElement(entry, vehicle, selectedVariantId) {
     entry.element.classList.toggle("bus-marker--stale", vehicle.isStale);
+    entry.element.classList.toggle(
+        "bus-marker--opposite",
+        isOppositeDirection(vehicle, selectedVariantId));
     entry.element.querySelector(".bus-marker-route").textContent = vehicle.routeId || "?";
     entry.element.setAttribute(
         "aria-label",
         `Route ${vehicle.routeId || "unknown"} bus ${vehicle.vehicleId}, towards ${vehicle.destination || "destination unavailable"}${vehicle.isStale ? ", stale position" : ""}`);
     entry.element.title = `Route ${vehicle.routeId || "unknown"} · Bus ${vehicle.vehicleId} · ${vehicle.destination || "Destination unavailable"}`;
+}
+
+function isOppositeDirection(vehicle, selectedVariantId) {
+    return typeof selectedVariantId === "string" &&
+        selectedVariantId.length > 0 &&
+        typeof vehicle.variantId === "string" &&
+        vehicle.variantId.length > 0 &&
+        vehicle.variantId.toLowerCase() !== selectedVariantId.toLowerCase();
 }
 
 function getVehicleBearing(vehicle) {

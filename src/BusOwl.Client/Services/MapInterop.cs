@@ -43,6 +43,7 @@ public interface IMapInterop
 
     ValueTask SetVehiclesAsync(
         IReadOnlyList<LiveVehicleDto> vehicles,
+        string? selectedVariantId = null,
         CancellationToken cancellationToken = default);
 
     ValueTask FitRouteAsync(CancellationToken cancellationToken = default);
@@ -213,13 +214,18 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
 
     public async ValueTask SetVehiclesAsync(
         IReadOnlyList<LiveVehicleDto> vehicles,
+        string? selectedVariantId = null,
         CancellationToken cancellationToken = default)
     {
         if (_module is not null)
         {
             try
             {
-                await _module.InvokeVoidAsync("setVehicles", cancellationToken, vehicles);
+                await _module.InvokeVoidAsync(
+                    "setVehicles",
+                    cancellationToken,
+                    vehicles,
+                    selectedVariantId);
             }
             catch (JSException)
             {

@@ -45,8 +45,11 @@ public sealed class HealthEndpointTests
         using var client = factory.CreateClient();
 
         using var firstResponse = await client.GetAsync("/api/vehicles/42/inbound");
+        var firstBody = await firstResponse.Content.ReadAsStringAsync();
         Assert.AreEqual(HttpStatusCode.OK, firstResponse.StatusCode);
         Assert.IsNotNull(firstResponse.Headers.ETag);
+        StringAssert.Contains(firstBody, "\"variantId\":\"inbound\"");
+        StringAssert.Contains(firstBody, "\"variantId\":\"outbound\"");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/vehicles/42/inbound");
         request.Headers.IfNoneMatch.Add(firstResponse.Headers.ETag);
@@ -206,6 +209,48 @@ public sealed class HealthEndpointTests
                 true,
                 null,
                 []));
+
+        public Task<LiveVehicleFeedDto> GetVehiclesForRouteAsync(
+            RouteDetailsDto route,
+            string selectedVariantId,
+            CancellationToken cancellationToken = default)
+        {
+            var fetchedAt = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+            var otherVariantId = route.Variants
+                .First(variant => !string.Equals(
+                    variant.VariantId,
+                    selectedVariantId,
+                    StringComparison.OrdinalIgnoreCase))
+                .VariantId;
+            return Task.FromResult(new LiveVehicleFeedDto(
+                fetchedAt,
+                true,
+                null,
+                [
+                    new LiveVehicleDto(
+                        "IN-1",
+                        route.RouteId,
+                        selectedVariantId,
+                        "Inbound terminal",
+                        "TRIP-1",
+                        51.4,
+                        0.02,
+                        0,
+                        fetchedAt,
+                        false),
+                    new LiveVehicleDto(
+                        "OUT-1",
+                        route.RouteId,
+                        otherVariantId,
+                        "Outbound terminal",
+                        "TRIP-2",
+                        51.41,
+                        0.03,
+                        180,
+                        fetchedAt,
+                        false)
+                ]));
+        }
     }
 
 }
