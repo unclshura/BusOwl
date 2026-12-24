@@ -316,6 +316,10 @@ input:focus-visible {
     gap: 6px;
 }
 
+.favourite-manager-row--home {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 .favourite-choice {
     display: grid;
     min-height: 48px;
@@ -477,122 +481,32 @@ input:focus-visible {
     color: #8c2f25;
 }
 
-.home-panel label {
-    display: block;
-    margin: 16px 0 6px;
-    font-size: 0.88rem;
-    font-weight: 650;
-}
-
-.home-help,
-.home-coordinates,
-.home-stop-count {
-    margin: 10px 0 0;
-    color: #536779;
-    font-size: 0.86rem;
-}
-
-.home-coordinates {
-    color: #17324d;
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-}
-
-.home-location-button,
-.clear-home {
-    min-height: 42px;
-    padding: 0 12px;
-    border: 1px solid #d5dee5;
-    border-radius: 10px;
-    background: #f7fafc;
-    color: #17324d;
-    cursor: pointer;
-}
-
-.home-location-button {
-    width: 100%;
-    margin-top: 12px;
-    font-weight: 650;
-}
-
-.home-location-button:hover:not(:disabled),
-.clear-home:hover:not(:disabled) {
-    background: #edf4f8;
-}
-
-.home-location-button:disabled,
-.clear-home:disabled {
-    cursor: wait;
-    opacity: 0.65;
-}
-
-.home-radius-slider {
-    width: 100%;
-    accent-color: #15803d;
-}
-
-.home-radius-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 8px;
-}
-
-.home-radius-row input {
-    width: 96px;
-    min-height: 40px;
-    padding: 6px 9px;
-    border: 1px solid #aebbc5;
-    border-radius: 9px;
-}
-
-.home-radius-row span {
-    color: #536779;
-    font-size: 0.85rem;
+.home-panel {
+    width: auto;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
 }
 
 .home-error {
-    margin: 10px 0 0;
+    margin: 0 0 6px;
     color: #8c2f25;
     font-size: 0.85rem;
 }
 
-.home-stop-list {
-    display: grid;
-    gap: 6px;
-    max-height: 190px;
-    margin: 10px 0 0;
-    padding: 0;
-    overflow: auto;
-    list-style: none;
-}
-
-.home-stop-list li {
-    display: grid;
-    gap: 2px;
-    padding: 8px 10px;
-    border: 1px solid #e1e9ee;
-    border-radius: 9px;
-    background: #f7fafc;
-}
-
-.home-stop-list strong {
-    font-size: 0.88rem;
-}
-
-.home-stop-list span {
+.home-picker-status {
+    margin: 0 0 6px;
     color: #536779;
     font-size: 0.78rem;
 }
 
 .home-panel .confirmation-actions {
-    margin-top: 14px;
+    flex-wrap: nowrap;
 }
 
-.clear-home {
-    width: 100%;
-    margin-top: 8px;
-    color: #8c2f25;
+.home-panel .confirm-replacement,
+.home-panel .cancel-replacement {
+    min-width: 88px;
+    min-height: 44px;
 }
 
 .user-location-marker {

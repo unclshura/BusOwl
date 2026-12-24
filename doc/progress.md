@@ -1,5 +1,21 @@
 # Progress evidence
 
+## Home picker compact controls — implemented
+
+### Completed
+
+- Reduced the home picker to compact `Set` and `Cancel` actions with stop-search status and errors.
+- Map taps continue to move the home centre and refresh stops in the existing home radius; bus-stop markers remain visible on the map.
+- Kept home removal available from the menu's home row.
+
+### Verification run
+
+- `dotnet build src\BusOwl.Client\BusOwl.Client.csproj --configuration Release --no-restore` — passed: 0 warnings, 0 errors.
+
+### Not verified (explicitly unverified)
+
+- Live browser/mobile layout, repeated map-tap selection and bus-stop marker rendering have not been exercised.
+
 ## Home area feature — implemented
 
 ### Completed

@@ -147,6 +147,9 @@
                         <button class="clear-favourite" type="button" @onclick="OpenHomeSetupFromMenuAsync">
                             Edit
                         </button>
+                        <button class="clear-favourite" type="button" @onclick="RemoveHomeAsync">
+                            Remove
+                        </button>
                     }
                 </div>
                 @for (var index = 0; index < _favouriteSlots.Length; index++)
@@ -290,83 +293,34 @@
     @if (_showHomeSetup)
     {
         <section class="floating-panel home-panel" aria-label="Set home area">
-            <div class="panel-heading">
-                <h2>Set home area</h2>
-                <button class="panel-close" type="button" aria-label="Close home setup" @onclick="CancelHomeSetupAsync">Close</button>
-            </div>
-            <p class="home-help">Tap the map to choose your home position, or use your current location, then adjust the radius to select the bus stops that make up home.</p>
-            <button class="home-location-button" type="button" disabled="@_isSearchingStops || _isSavingHome"
-                    @onclick="UseCurrentLocationForHomeAsync">
-                Use my current location
-            </button>
-            @if (_homePickerLatitude is { } pickerLatitude && _homePickerLongitude is { } pickerLongitude)
-            {
-                <p class="home-coordinates">
-                    @FormatCoordinate(pickerLatitude), @FormatCoordinate(pickerLongitude)
-                </p>
-            }
-            else
-            {
-                <p class="home-coordinates">Tap the map to pick a home position.</p>
-            }
-
-            <label for="home-radius">Home radius: @_homePickerRadiusMeters m</label>
-            <input id="home-radius" class="home-radius-slider" type="range"
-                   min="@MinHomeRadiusMeters" max="@MaxHomeRadiusMeters" step="25"
-                   value="@_homePickerRadiusMeters"
-                   @oninput="HandleHomeRadiusInput" />
-            <div class="home-radius-row">
-                <input type="number" min="@MinHomeRadiusMeters" max="@MaxHomeRadiusMeters" step="25"
-                       value="@_homePickerRadiusMeters"
-                       aria-label="Home radius in metres"
-                       @onchange="HandleHomeRadiusNumberChange" />
-                <span>metres</span>
-            </div>
-
             @if (_isSearchingStops)
             {
-                <p role="status">Finding bus stops in this area…</p>
+                <p class="home-picker-status" role="status">Finding bus stops…</p>
+            }
+            else if (_homePickerLatitude is not null)
+            {
+                <p class="home-picker-status" role="status">
+                    @(_homePickerStops.Count == 0
+                        ? "No bus stops found in this radius."
+                        : $"{_homePickerStops.Count} bus stop{(_homePickerStops.Count == 1 ? string.Empty : "s")} in this radius.")
+                </p>
             }
             @if (!string.IsNullOrWhiteSpace(_homePickerError))
             {
                 <p class="home-error" role="alert">@_homePickerError</p>
-            }
-            <p class="home-stop-count">
-                @(_homePickerStops.Count == 0
-                    ? "No bus stops found in this area."
-                    : $"{_homePickerStops.Count} bus stop{(_homePickerStops.Count == 1 ? string.Empty : "s")} within {_homePickerRadiusMeters} m")
-            </p>
-            @if (_homePickerStops.Count > 0)
-            {
-                <ul class="home-stop-list">
-                    @foreach (var stop in _homePickerStops)
-                    {
-                        <li @key="stop.StopId">
-                            <strong>@stop.Name</strong>
-                            <span>@DescribeStopLines(stop.LineIds)@(stop.DistanceMeters > 0 ? $" · {Math.Round(stop.DistanceMeters)} m away" : string.Empty)</span>
-                        </li>
-                    }
-                </ul>
             }
 
             <div class="confirmation-actions">
                 <button type="button" class="confirm-replacement"
                         disabled="@(_isSavingHome || _isSearchingStops || _homePickerLatitude is null || _homePickerStops.Count == 0)"
                         @onclick="SaveHomeAsync">
-                    @(_isSavingHome ? "Saving…" : "Save home")
+                    @(_isSavingHome ? "Setting…" : "Set")
                 </button>
                 <button type="button" class="cancel-replacement" disabled="@_isSavingHome"
                         @onclick="CancelHomeSetupAsync">
                     Cancel
                 </button>
             </div>
-            @if (_homeLocation is not null)
-            {
-                <button class="clear-home" type="button" disabled="@_isSavingHome"
-                        @onclick="RemoveHomeAsync">
-                    Remove home
-                </button>
-            }
         </section>
     }
 </main>
@@ -841,97 +795,6 @@
         await SearchHomePickerStopsAsync();
     }
 
-    private async Task UseCurrentLocationForHomeAsync()
-    {
-        try
-        {
-            var location = await BrowserLocation.GetCurrentPositionAsync();
-            _homePickerLatitude = location.Latitude;
-            _homePickerLongitude = location.Longitude;
-            _homePickerStops = [];
-            _homePickerError = null;
-            if (_mapReady)
-            {
-                await MapInterop.SetHomePickerAsync(
-                    true,
-                    _homePickerLatitude,
-                    _homePickerLongitude,
-                    _homePickerRadiusMeters,
-                    _homePickerStops);
-            }
-
-            await SearchHomePickerStopsAsync();
-        }
-        catch (JSException exception)
-        {
-            _homePickerError = exception.Message;
-        }
-    }
-
-    private async Task HandleHomeRadiusInput(ChangeEventArgs args)
-    {
-        if (!TryParseHomeRadius(args.Value?.ToString(), out var radius))
-        {
-            return;
-        }
-
-        _homePickerRadiusMeters = radius;
-        await UpdateHomePickerPreviewAsync();
-        if (_homePickerLatitude is not null && _homePickerLongitude is not null)
-        {
-            await SearchHomePickerStopsAsync(debounce: true);
-        }
-    }
-
-    private async Task HandleHomeRadiusNumberChange(ChangeEventArgs args)
-    {
-        if (!TryParseHomeRadius(args.Value?.ToString(), out var radius))
-        {
-            return;
-        }
-
-        _homePickerRadiusMeters = radius;
-        await UpdateHomePickerPreviewAsync();
-        if (_homePickerLatitude is not null && _homePickerLongitude is not null)
-        {
-            await SearchHomePickerStopsAsync();
-        }
-    }
-
-    private static bool TryParseHomeRadius(string? value, out int radius)
-    {
-        if (!int.TryParse(value, out var parsed))
-        {
-            radius = DefaultHomeRadiusMeters;
-            return false;
-        }
-
-        radius = Math.Clamp(parsed, MinHomeRadiusMeters, MaxHomeRadiusMeters);
-        return true;
-    }
-
-    private async Task UpdateHomePickerPreviewAsync()
-    {
-        if (!_mapReady)
-        {
-            return;
-        }
-
-        try
-        {
-            await MapInterop.SetHomePickerAsync(
-                true,
-                _homePickerLatitude,
-                _homePickerLongitude,
-                _homePickerRadiusMeters,
-                _homePickerStops);
-        }
-        catch (JSException exception)
-        {
-            _homePickerError = $"The map preview could not be updated: {exception.Message}";
-        }
-    }
-
     private async Task SearchHomePickerStopsAsync(bool debounce = false)
     {
         if (_homePickerLatitude is not { } latitude ||
@@ -1119,7 +982,7 @@
         }
         catch (BrowserHomeStorageException)
         {
-            _homePickerError = "Could not remove your home area from this browser.";
+            _mapStatus = "Could not remove your home area from this browser.";
             return;
         }
         finally
@@ -1368,20 +1231,6 @@
         favourite is not null &&
         string.Equals(favourite.RouteId, _routeId, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(favourite.VariantId, _variantId, StringComparison.OrdinalIgnoreCase);
-
-    private static string FormatCoordinate(double value) =>
-        value.ToString("F5", System.Globalization.CultureInfo.InvariantCulture);
-
-    private static string DescribeStopLines(IReadOnlyList<string> lineIds)
-    {
-        if (lineIds.Count == 0)
-        {
-            return "No route info";
-        }
-
-        var shown = string.Join(", ", lineIds.Take(6));
-        return lineIds.Count > 6 ? $"{shown}…" : shown;
-    }
 
     private static bool IsValidHomeLocation(HomeLocation home) =>
         home.RadiusMeters is >= MinHomeRadiusMeters and <= MaxHomeRadiusMeters &&
