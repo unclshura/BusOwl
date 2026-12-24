@@ -1,5 +1,23 @@
 # Progress evidence
 
+## Home-mode map point search — implemented
+
+### Completed
+
+- Home mode still starts from device GPS when activated.
+- Tapping the map in Home mode now uses the tapped point as the search position for `/api/home` and the current-area marker/radius; stop marker taps continue to open stop details instead of moving the search point.
+- Clicked-point searches persist across the 15-second home refresh and the location button returns Home mode to device GPS.
+- Search point resets when leaving Home mode or starting Home mode again; map-click fallback remains available if the initial GPS lookup fails.
+
+### Verification run
+
+- `dotnet build src\BusOwl.Client\BusOwl.Client.csproj --configuration Release --no-restore` — passed: 0 warnings, 0 errors.
+- `git diff --check` — passed.
+
+### Not verified (explicitly unverified)
+
+- Live browser/mobile map-tap positioning in Home mode, repeated taps, stop-popup tap isolation and GPS reset via the location button have not been exercised in a live browser.
+
 ## Home picker compact controls — implemented
 
 ### Completed

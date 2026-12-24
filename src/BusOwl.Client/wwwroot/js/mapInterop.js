@@ -30,6 +30,7 @@ let vehicleAnimationFrame;
 let vehiclePopup;
 let vehiclePopupId;
 let homeViewData;
+let homeSearchActive = false;
 let homePickerActive = false;
 let pickerData;
 let lastPickerFlyKey;
@@ -67,23 +68,30 @@ export async function initialise(containerId, onStatusChanged, onMapPicked, onTi
             }
         });
         map.on("click", event => {
-            if (!homePickerActive) {
-                return;
-            }
-
-            if (map.queryRenderedFeatures(event.point, { layers: ["picker-stop-circles"] }).length > 0) {
+            if (!homePickerActive && !homeSearchActive) {
                 return;
             }
 
             const { lat, lng } = event.lngLat;
-            pickerData = {
-                latitude: lat,
-                longitude: lng,
-                radiusMeters: pickerData?.radiusMeters ?? 250,
-                stops: []
-            };
-            lastPickerFlyKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
-            applyPickerData();
+            if (homePickerActive) {
+                if (map.queryRenderedFeatures(event.point, { layers: ["picker-stop-circles"] }).length > 0) {
+                    return;
+                }
+
+                pickerData = {
+                    latitude: lat,
+                    longitude: lng,
+                    radiusMeters: pickerData?.radiusMeters ?? 250,
+                    stops: []
+                };
+                lastPickerFlyKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+                applyPickerData();
+            } else if (map.queryRenderedFeatures(
+                event.point,
+                { layers: ["home-stop-circles"] }).length > 0) {
+                return;
+            }
+
             pickCallback?.invokeMethodAsync("OnMapPicked", lat, lng);
         });
         map.on("error", event => {
@@ -110,6 +118,10 @@ export async function initialise(containerId, onStatusChanged, onMapPicked, onTi
     }
 }
 
+export function setHomeSearchActive(active) {
+    homeSearchActive = Boolean(active);
+}
+
 export function setRoute(route, variantId) {
     if (route) {
         routeData = route;
@@ -117,6 +129,7 @@ export function setRoute(route, variantId) {
 
     activeVariantId = variantId;
     homeViewData = undefined;
+    homeSearchActive = false;
     homePickerActive = false;
     pickerData = undefined;
     lastPickerFlyKey = undefined;
@@ -170,6 +183,7 @@ export function setHomeView(
         homeStops: Array.isArray(homeStops) ? homeStops : [],
         routes: Array.isArray(routes) ? routes : []
     };
+    homeSearchActive = true;
     homePickerActive = false;
     pickerData = undefined;
     lastPickerFlyKey = undefined;
@@ -381,6 +395,7 @@ export function dispose() {
     map = undefined;
     routeData = undefined;
     homeViewData = undefined;
+    homeSearchActive = false;
     pickerData = undefined;
     homePickerActive = false;
     lastPickerFlyKey = undefined;

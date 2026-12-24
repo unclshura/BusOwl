@@ -368,6 +368,8 @@
     private double? _homePickerLongitude;
     private int _homePickerRadiusMeters = DefaultHomeRadiusMeters;
     private IReadOnlyList<BusStopDto> _homePickerStops = [];
+    private double? _homeSearchLatitude;
+    private double? _homeSearchLongitude;
     private int? _replacementSlotIndex;
     private FavouriteRoute?[] _favouriteSlots = new FavouriteRoute?[RouteFavouriteSlotCount];
     private CancellationTokenSource? _routeSearchCancellation;
@@ -783,16 +785,26 @@
 
     private async Task OnMapPickedAsync(double latitude, double longitude)
     {
-        if (!_showHomeSetup)
+        if (_showHomeSetup)
+        {
+            _homePickerLatitude = latitude;
+            _homePickerLongitude = longitude;
+            _homePickerStops = [];
+            _homePickerError = null;
+            await SearchHomePickerStopsAsync();
+            return;
+        }
+
+        if (!_isHomeMode || _homeLocation is null)
         {
             return;
         }
 
-        _homePickerLatitude = latitude;
-        _homePickerLongitude = longitude;
-        _homePickerStops = [];
-        _homePickerError = null;
-        await SearchHomePickerStopsAsync();
+        _homeSearchLatitude = latitude;
+        _homeSearchLongitude = longitude;
+        _homeViewError = null;
+        _vehicleStatus = "Searching from the selected map point…";
+        await RefreshHomeViewAsync(fit: false, CancellationToken.None);
     }
 
     private async Task SearchHomePickerStopsAsync(bool debounce = false)
@@ -991,6 +1003,8 @@
         }
 
         _homeLocation = null;
+        _homeSearchLatitude = null;
+        _homeSearchLongitude = null;
         _homeView = null;
         _homeViewError = null;
         _showHomeSetup = false;
@@ -1059,8 +1073,22 @@
         }
 
         _isHomeMode = true;
+        _homeSearchLatitude = null;
+        _homeSearchLongitude = null;
         _homeViewError = null;
         _vehicleStatus = "Finding bus routes and buses towards home…";
+        if (_mapReady)
+        {
+            try
+            {
+                await MapInterop.SetHomeSearchActiveAsync(true);
+            }
+            catch (JSException exception)
+            {
+                _mapStatus = $"The home map could not be prepared for searching: {exception.Message}";
+            }
+        }
+
         await RefreshHomeViewAsync(fit: true, CancellationToken.None);
     }
 
@@ -1074,7 +1102,10 @@
         await RefreshHomeViewAsync(fit: true, CancellationToken.None);
     }
 
-    private async Task RefreshHomeViewAsync(bool fit, CancellationToken cancellationToken)
+    private async Task RefreshHomeViewAsync(
+        bool fit,
+        CancellationToken cancellationToken,
+        BrowserLocationResult? location = null)
     {
         if (_homeLocation is not { } home)
         {
@@ -1084,7 +1115,10 @@
         await _vehicleRefreshLock.WaitAsync(cancellationToken);
         try
         {
-            var location = await BrowserLocation.GetCurrentPositionAsync(cancellationToken);
+            location ??= _homeSearchLatitude is { } searchLatitude &&
+                _homeSearchLongitude is { } searchLongitude
+                ? new BrowserLocationResult(searchLatitude, searchLongitude, null)
+                : await BrowserLocation.GetCurrentPositionAsync(cancellationToken);
             var view = await HomeClient.GetHomeViewAsync(
                 location.Latitude,
                 location.Longitude,
@@ -1116,7 +1150,9 @@
                 await MapInterop.SetVehiclesAsync(view.Vehicles, cancellationToken);
             }
 
-            _vehicleStatus = DescribeHomeView(view);
+            _vehicleStatus = _homeSearchLatitude is null
+                ? DescribeHomeView(view)
+                : $"From map point · {DescribeHomeView(view)}";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1182,7 +1218,7 @@
 
     private string GetMapAriaLabel() =>
         _isHomeMode
-            ? "Map showing bus routes towards your home area and live buses"
+            ? "Map showing bus routes towards your home area and live buses. Tap the map to search from that point."
             : $"Map showing Route {_routeName} bus stops and live buses";
 
     private string GetFitMapLabel() =>
@@ -1498,6 +1534,8 @@
         _destination = variant.Destination;
         _activeRouteDetails = route;
         _isHomeMode = false;
+        _homeSearchLatitude = null;
+        _homeSearchLongitude = null;
         _homeView = null;
         _homeViewError = null;
         _showHomeSetup = false;
@@ -1587,7 +1625,16 @@
         try
         {
             var location = await BrowserLocation.GetCurrentPositionAsync();
-            await MapInterop.CentreOnLocationAsync(location.Latitude, location.Longitude);
+            if (_isHomeMode)
+            {
+                _homeSearchLatitude = null;
+                _homeSearchLongitude = null;
+                await RefreshHomeViewAsync(fit: true, CancellationToken.None, location);
+            }
+            else
+            {
+                await MapInterop.CentreOnLocationAsync(location.Latitude, location.Longitude);
+            }
         }
         catch (JSException exception)
         {

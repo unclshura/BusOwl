@@ -17,6 +17,10 @@ public interface IMapInterop
         string variantId,
         CancellationToken cancellationToken = default);
 
+    ValueTask SetHomeSearchActiveAsync(
+        bool active,
+        CancellationToken cancellationToken = default);
+
     ValueTask SetHomeViewAsync(
         double currentLatitude,
         double currentLongitude,
@@ -118,6 +122,23 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
             try
             {
                 await _module.InvokeVoidAsync("setRoute", cancellationToken, route, variantId);
+            }
+            catch (JSException)
+            {
+                throw;
+            }
+        }
+    }
+
+    public async ValueTask SetHomeSearchActiveAsync(
+        bool active,
+        CancellationToken cancellationToken = default)
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("setHomeSearchActive", cancellationToken, active);
             }
             catch (JSException)
             {
