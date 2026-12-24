@@ -1,0 +1,7 @@
+apiVersion: v2
+name: busowl
+description: BusOwl Blazor WebAssembly PWA and ASP.NET Core API served from one container
+type: application
+icon: https://busowl.shaba.uk/icon-512.png
+version: 0.1.0
+appVersion: "0.1.0"

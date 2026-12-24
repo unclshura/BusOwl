@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Siri xmlns="http://www.siri.org.uk/siri" version="2.0">
+  <ServiceDelivery>
+    <VehicleMonitoringDelivery>
+      <VehicleActivity>
+        <RecordedAtTime>2026-12-20T11:50:00Z</RecordedAtTime>
+        <MonitoredVehicleJourney>
+          <LineRef>25</LineRef>
+          <DirectionRef>1</DirectionRef>
+          <FramedVehicleJourneyRef>
+            <DatedVehicleJourneyRef>FIXTURE-TRIP-IN</DatedVehicleJourneyRef>
+          </FramedVehicleJourneyRef>
+          <PublishedLineName>42</PublishedLineName>
+          <OperatorRef>TFLO</OperatorRef>
+          <DestinationRef>STOP-B</DestinationRef>
+          <DestinationName>North Terminal</DestinationName>
+          <VehicleLocation>
+            <Longitude>0.012345</Longitude>
+            <Latitude>51.401234</Latitude>
+          </VehicleLocation>
+          <Bearing>45</Bearing>
+          <VehicleRef>FIXTURE-INBOUND</VehicleRef>
+        </MonitoredVehicleJourney>
+      </VehicleActivity>
+      <VehicleActivity>
+        <RecordedAtTime>2026-12-20T11:50:10Z</RecordedAtTime>
+        <MonitoredVehicleJourney>
+          <LineRef>25</LineRef>
+          <DirectionRef>2</DirectionRef>
+          <FramedVehicleJourneyRef>
+            <DatedVehicleJourneyRef>FIXTURE-TRIP-OUT</DatedVehicleJourneyRef>
+          </FramedVehicleJourneyRef>
+          <PublishedLineName>42</PublishedLineName>
+          <OperatorRef>TFLO</OperatorRef>
+          <DestinationRef>STOP-A</DestinationRef>
+          <DestinationName>South Terminal</DestinationName>
+          <VehicleLocation>
+            <Longitude>0.023456</Longitude>
+            <Latitude>51.412345</Latitude>
+          </VehicleLocation>
+          <Bearing>225</Bearing>
+          <VehicleRef>FIXTURE-OUTBOUND</VehicleRef>
+        </MonitoredVehicleJourney>
+      </VehicleActivity>
+      <VehicleActivity>
+        <RecordedAtTime>2026-12-20T11:50:10Z</RecordedAtTime>
+        <MonitoredVehicleJourney>
+          <PublishedLineName>42</PublishedLineName>
+          <OperatorRef>OTHER</OperatorRef>
+          <VehicleRef>FIXTURE-WRONG-OPERATOR</VehicleRef>
+        </MonitoredVehicleJourney>
+      </VehicleActivity>
+      <VehicleActivity>
+        <RecordedAtTime>2026-12-20T11:50:10Z</RecordedAtTime>
+        <MonitoredVehicleJourney>
+          <PublishedLineName>42</PublishedLineName>
+          <OperatorRef>TFLO</OperatorRef>
+          <VehicleLocation>
+            <Longitude>0.023456</Longitude>
+          </VehicleLocation>
+          <VehicleRef>FIXTURE-MISSING-LATITUDE</VehicleRef>
+        </MonitoredVehicleJourney>
+      </VehicleActivity>
+    </VehicleMonitoringDelivery>
+  </ServiceDelivery>
+</Siri>

@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet restore BusOwl.slnx
+      - run: dotnet build BusOwl.slnx --configuration Release --no-restore
+      - run: dotnet test BusOwl.slnx --configuration Release --no-build --no-restore
+      - run: dotnet publish src/BusOwl.Client/BusOwl.Client.csproj --configuration Release --no-restore --output artifacts/client
+      - name: Check browser assets for likely secret material
+        shell: bash
+        run: |
+          if grep -R -E -i '(api[_-]?key[[:space:]]*=|client[_-]?secret[[:space:]]*=|password[[:space:]]*=|private[_-]?key[[:space:]]*=)' \
+            artifacts/client/wwwroot --exclude-dir=lib --exclude-dir=_framework --include='*.html' --include='*.json' --include='*.js' --include='*.css' --include='*.webmanifest'; then
+            echo "Potential secret-like value found in published browser assets."
+            exit 1
+          fi

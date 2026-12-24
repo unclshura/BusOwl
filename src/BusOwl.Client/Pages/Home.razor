@@ -1,0 +1,993 @@
+@page "/"
+@implements IAsyncDisposable
+@inject IMapInterop MapInterop
+@inject IBrowserLocation BrowserLocation
+@inject LiveVehicleClient LiveVehicleClient
+@inject RouteCatalogueClient RouteCatalogueClient
+@inject BrowserFavouritesStore BrowserFavouritesStore
+
+<PageTitle>BusOwl - Live bus map</PageTitle>
+
+<main class="map-page">
+    <div id="busowl-map" class="map-canvas" role="application"
+         aria-label="@($"Map showing Route {_routeName} bus stops and live buses")"></div>
+
+    <header class="map-header" aria-label="Map controls">
+        <button class="map-button icon-button" type="button" aria-label="Menu" title="Menu"
+                aria-expanded="@_showMenu" @onclick="ToggleMenu">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+        </button>
+        <button class="map-button icon-button" type="button" aria-label="Search routes" title="Search"
+                aria-expanded="@_showSearch" @onclick="ToggleSearch">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="10.8" cy="10.8" r="6.8" />
+                <path d="m16 16 4.5 4.5" />
+            </svg>
+        </button>
+        <button class="map-button icon-button fit-route-button" type="button" aria-label="Fit route" title="Fit route"
+                disabled="@(!_mapReady)" @onclick="FitRouteToMapAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M8 3H3v5M3 3l6 6M16 3h5v5M21 3l-6 6M3 16v5h5M3 21l6-6M21 16v5h-5M21 21l-6-6" />
+                <path d="m8 15 3-5 3 4 2-2" />
+            </svg>
+        </button>
+        <button class="map-button icon-button" type="button" aria-label="My location" title="My location"
+                @onclick="LocateMeAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M19 10.1c0 5.2-7 11-7 11s-7-5.8-7-11a7 7 0 1 1 14 0Z" />
+                <circle cx="12" cy="10" r="2.2" />
+            </svg>
+        </button>
+    </header>
+
+    <button class="route-chip" type="button" aria-live="polite"
+            aria-label="@GetRouteDirectionToggleLabel()"
+            title="@GetRouteDirectionToggleLabel()"
+            @onclick="ToggleRouteDirectionAsync">
+        <strong>Route @_routeName</strong>
+        <span>towards @_destination</span>
+    </button>
+
+    <div class="bottom-status">
+        <div class="vehicle-status" role="status" aria-live="polite">@_vehicleStatus</div>
+        @if (!string.IsNullOrWhiteSpace(_mapStatus))
+        {
+            <div class="map-status" role="status" aria-live="polite">@_mapStatus</div>
+        }
+    </div>
+
+    <nav class="favourite-slots" aria-label="Favourite routes">
+        @for (var index = 0; index < _favouriteSlots.Length; index++)
+        {
+            var slotIndex = index;
+            var favourite = _favouriteSlots[slotIndex];
+            <button @key="slotIndex" type="button"
+                    class="favourite-slot @(favourite is null ? "is-empty" : "is-filled")"
+                    aria-label="@GetFavouriteSlotLabel(slotIndex, favourite)"
+                    title="@GetFavouriteSlotLabel(slotIndex, favourite)"
+                    @onclick="() => HandleFavouriteSlotClickAsync(slotIndex)">
+                <span>@(favourite is null ? "+" : favourite.RouteId)</span>
+                <small>@(favourite is null ? "Add route" : favourite.Destination)</small>
+            </button>
+        }
+    </nav>
+
+    @if (_showMenu)
+    {
+        <section class="floating-panel menu-panel" aria-label="Menu">
+            <div class="panel-heading">
+                <h2>BusOwl menu</h2>
+                <button class="panel-close" type="button" aria-label="Close menu" @onclick="ToggleMenu">Close</button>
+            </div>
+
+            <button class="menu-action" type="button" disabled="@_isSavingFavourite"
+                    @onclick="OpenFavouritePicker">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M6 3.8h12v17l-6-3.8-6 3.8v-17Z" />
+                </svg>
+                <span>
+                    <strong>Add route to favourites</strong>
+                    <small>Route @_routeName · towards @_destination</small>
+                </span>
+            </button>
+
+            <section class="favourite-manager" aria-label="Favourite slots">
+                <h3>Five favourite slots</h3>
+                @for (var index = 0; index < _favouriteSlots.Length; index++)
+                {
+                    var slotIndex = index;
+                    var favourite = _favouriteSlots[slotIndex];
+                    <div @key="slotIndex" class="favourite-manager-row">
+                        <button class="favourite-choice" type="button" disabled="@_isSavingFavourite"
+                                @onclick="() => HandleMenuFavouriteClickAsync(slotIndex)">
+                            <strong>Slot @(slotIndex + 1)</strong>
+                            <span>
+                                @if (_showFavouritePicker)
+                                {
+                                    @(favourite is null
+                                        ? $"Save Route {_routeName} towards {_destination}"
+                                        : $"Choose to replace Route {favourite.RouteId} towards {favourite.Destination}")
+                                }
+                                else if (favourite is null)
+                                {
+                                    @("Empty · save current route")
+                                }
+                                else
+                                {
+                                    @($"Load Route {favourite.RouteId} · towards {favourite.Destination}")
+                                }
+                            </span>
+                        </button>
+                        @if (favourite is not null)
+                        {
+                            <button class="clear-favourite" type="button" disabled="@_isSavingFavourite"
+                                    aria-label="@($"Clear favourite slot {slotIndex + 1}")"
+                                    @onclick="() => ClearFavouriteAsync(slotIndex)">
+                                Clear
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+
+            @if (_showFavouritePicker)
+            {
+                <p class="favourite-help">Choose the numbered slot to save this route direction. Replacing a filled slot requires confirmation.</p>
+            }
+
+            @if (_replacementSlotIndex is { } replacementIndex &&
+                 _favouriteSlots[replacementIndex] is { } previousFavourite)
+            {
+                <section class="favourite-confirmation" role="alertdialog" aria-labelledby="replace-favourite-title">
+                    <h3 id="replace-favourite-title">Replace favourite slot @(replacementIndex + 1)?</h3>
+                    <p>Replace Route @previousFavourite.RouteId towards @previousFavourite.Destination with Route @_routeName towards @_destination?</p>
+                    <div class="confirmation-actions">
+                        <button type="button" class="confirm-replacement" disabled="@_isSavingFavourite"
+                                @onclick="ConfirmFavouriteReplacementAsync">Replace slot</button>
+                        <button type="button" class="cancel-replacement"
+                                @onclick="CancelFavouriteReplacement">Cancel</button>
+                    </div>
+                </section>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_favouriteMessage))
+            {
+                <p class="favourite-message" role="status" aria-live="polite">@_favouriteMessage</p>
+            }
+
+            <section class="about-section">
+                <button class="about-toggle" type="button" aria-expanded="@_showAbout" @onclick="ToggleAbout">
+                    About BusOwl
+                    <span aria-hidden="true">@(_showAbout ? "−" : "+")</span>
+                </button>
+                @if (_showAbout)
+                {
+                    <div class="about-details">
+                        <p>Live bus positions are provided by BODS. A bus missing from updates stays at its last position, is marked stale after one minute and is removed after three minutes.</p>
+                        <p>Route geometry and ordered stops are provided by TfL. Bus positions come from BODS, not arrival predictions.</p>
+                        <p class="attribution">Map data: OpenStreetMap contributors and OpenMapTiles via OpenFreeMap.</p>
+                        <p>Your device location is used only to centre this map.</p>
+                    </div>
+                }
+            </section>
+        </section>
+    }
+
+    @if (_showSearch)
+    {
+        <section class="floating-panel search-panel" aria-label="Search routes">
+            <div class="panel-heading">
+                <h2>Search route</h2>
+                <button class="panel-close" type="button" aria-label="Close search" @onclick="ToggleSearch">Close</button>
+            </div>
+            <label for="route-query">Route number</label>
+            <input id="route-query" type="search" value="@_searchQuery"
+                   @oninput="HandleRouteSearchInput" placeholder="e.g. 1" />
+            @if (_isSearching)
+            {
+                <p>Searching TfL routes…</p>
+            }
+            else if (_isLoadingRoute)
+            {
+                <p>Loading route directions…</p>
+            }
+            else if (!string.IsNullOrWhiteSpace(_routeSearchError))
+            {
+                <p role="alert">@_routeSearchError</p>
+            }
+            else if (_selectedRoute is not null)
+            {
+                <p>Route @_selectedRoute.Name · choose a direction</p>
+                <div class="direction-options">
+                    @foreach (var variant in _selectedRoute.Variants)
+                    {
+                        <button @key="variant.VariantId" type="button"
+                                @onclick="() => SelectRouteAsync(_selectedRoute, variant)">
+                            Route @_selectedRoute.Name · towards @variant.Destination
+                        </button>
+                    }
+                </div>
+            }
+            else if (_routeSearchResults.Count > 0)
+            {
+                <div class="direction-options">
+                    @foreach (var route in _routeSearchResults)
+                    {
+                        <button @key="route.RouteId" type="button"
+                                @onclick="() => LoadRouteDetailsAsync(route)">
+                            Route @route.Name
+                        </button>
+                    }
+                </div>
+            }
+            else if (string.IsNullOrWhiteSpace(_searchQuery))
+            {
+                <p>Search TfL route numbers or names.</p>
+            }
+            else
+            {
+                <p>No routes found for “@_searchQuery”.</p>
+            }
+        </section>
+    }
+</main>
+
+@code {
+    private const int FavouriteSlotCount = 5;
+    private const string DefaultRouteId = "1";
+    private bool _showMenu;
+    private bool _showSearch;
+    private bool _showAbout;
+    private bool _showFavouritePicker;
+    private bool _mapInitialised;
+    private bool _mapReady;
+    private bool _isSavingFavourite;
+    private bool _isSearching;
+    private bool _isLoadingRoute;
+    private string _searchQuery = string.Empty;
+    private string _routeId = DefaultRouteId;
+    private string _routeName = DefaultRouteId;
+    private string _variantId = "inbound";
+    private string _destination = "Loading route...";
+    private string _mapStatus = string.Empty;
+    private string _vehicleStatus = "Connecting to the live vehicle feed...";
+    private string? _favouriteMessage;
+    private string? _routeSearchError;
+    private RouteDetailsDto? _activeRouteDetails;
+    private RouteDetailsDto? _selectedRoute;
+    private IReadOnlyList<RouteSearchResultDto> _routeSearchResults = [];
+    private int? _replacementSlotIndex;
+    private FavouriteRoute?[] _favouriteSlots = new FavouriteRoute?[FavouriteSlotCount];
+    private CancellationTokenSource? _routeSearchCancellation;
+    private CancellationTokenSource? _routeDetailsCancellation;
+    private CancellationTokenSource? _vehicleUpdateCancellation;
+    private Task? _vehicleUpdateTask;
+    private readonly SemaphoreSlim _vehicleRefreshLock = new(1, 1);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var savedFavourites = await BrowserFavouritesStore.LoadAsync();
+            var restoredSlots = new FavouriteRoute?[FavouriteSlotCount];
+            var skippedInvalidFavourites = false;
+
+            foreach (var favourite in savedFavourites)
+            {
+                if (favourite is null ||
+                    !TryNormalizeFavourite(favourite, out var normalized) ||
+                    restoredSlots[normalized.SlotNumber - 1] is not null ||
+                    restoredSlots.Any(existing => IsSameRoute(existing, normalized)))
+                {
+                    skippedInvalidFavourites = true;
+                    continue;
+                }
+
+                restoredSlots[normalized.SlotNumber - 1] = normalized;
+            }
+
+            _favouriteSlots = restoredSlots;
+            if (skippedInvalidFavourites)
+            {
+                _favouriteMessage = "Some invalid or duplicate saved favourites were skipped.";
+            }
+        }
+        catch (Exception exception) when (exception is BrowserFavouritesStorageException or InvalidDataException)
+        {
+            _favouriteMessage = "Browser storage is unavailable; favourites cannot be loaded.";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _mapInitialised)
+        {
+            return;
+        }
+
+        _mapInitialised = true;
+        try
+        {
+            await MapInterop.InitialiseAsync("busowl-map", SetMapStatusAsync);
+            _mapReady = true;
+            await LoadInitialRouteAsync();
+            await InvokeAsync(StateHasChanged);
+            _vehicleUpdateCancellation = new CancellationTokenSource();
+            _vehicleUpdateTask = UpdateVehiclesPeriodicallyAsync(_vehicleUpdateCancellation.Token);
+        }
+        catch (JSException exception)
+        {
+            _mapStatus = $"Map could not be initialised: {exception.Message}";
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadInitialRouteAsync()
+    {
+        foreach (var favourite in _favouriteSlots
+                     .OfType<FavouriteRoute>()
+                     .OrderBy(favourite => favourite.SlotNumber))
+        {
+            try
+            {
+                var route = await RouteCatalogueClient.GetRouteAsync(favourite.RouteId);
+                var variant = route?.Variants.FirstOrDefault(item =>
+                    string.Equals(
+                        item.VariantId,
+                        favourite.VariantId,
+                        StringComparison.OrdinalIgnoreCase));
+                if (route is null || variant is null)
+                {
+                    _favouriteMessage =
+                        $"Saved Route {favourite.RouteId} is unavailable; trying the next saved route.";
+                    continue;
+                }
+
+                await SelectRouteAsync(route, variant, refreshVehicles: false);
+                return;
+            }
+            catch (Exception exception) when (IsRouteLoadException(exception))
+            {
+                _favouriteMessage = exception is OperationCanceledException
+                    ? $"Loading saved Route {favourite.RouteId} timed out; trying the next saved route."
+                    : $"Could not load saved Route {favourite.RouteId}; trying the next saved route.";
+            }
+        }
+
+        try
+        {
+            var route = await RouteCatalogueClient.GetRouteAsync(DefaultRouteId);
+            var variant = route?.Variants.FirstOrDefault(item =>
+                string.Equals(item.VariantId, "inbound", StringComparison.OrdinalIgnoreCase))
+                ?? route?.Variants.FirstOrDefault();
+            if (route is null || variant is null)
+            {
+                _destination = "Route unavailable";
+                _mapStatus = "TfL returned no usable directions for Route 1.";
+                return;
+            }
+
+            await SelectRouteAsync(route, variant, refreshVehicles: false);
+        }
+        catch (Exception exception) when (IsRouteLoadException(exception))
+        {
+            _destination = "Route unavailable";
+            _mapStatus = exception is OperationCanceledException
+                ? "Loading Route 1 from TfL timed out."
+                : "Could not load Route 1 from TfL.";
+        }
+    }
+
+    private static bool IsRouteLoadException(Exception exception) =>
+        exception is HttpRequestException or
+            System.Text.Json.JsonException or
+            InvalidOperationException or
+            InvalidDataException or
+            OperationCanceledException;
+
+    private Task SetMapStatusAsync(string status) =>
+        InvokeAsync(() =>
+        {
+            _mapStatus = status;
+            StateHasChanged();
+        });
+
+    private void ToggleMenu()
+    {
+        _showMenu = !_showMenu;
+        _showSearch = false;
+        CancelRouteSearch();
+        if (!_showMenu)
+        {
+            _showFavouritePicker = false;
+            _replacementSlotIndex = null;
+        }
+    }
+
+    private void ToggleSearch()
+    {
+        _showSearch = !_showSearch;
+        _showMenu = false;
+        _showFavouritePicker = false;
+        _replacementSlotIndex = null;
+        if (!_showSearch)
+        {
+            CancelRouteSearch();
+        }
+    }
+
+    private async Task HandleRouteSearchInput(ChangeEventArgs args)
+    {
+        _searchQuery = args.Value?.ToString() ?? string.Empty;
+        _selectedRoute = null;
+        _routeSearchResults = [];
+        _routeSearchError = null;
+        _routeDetailsCancellation?.Cancel();
+        _routeDetailsCancellation = null;
+        _isLoadingRoute = false;
+
+        CancelRouteSearch();
+        var query = NormalizeRouteSearchQuery(_searchQuery);
+        if (query.Length == 0)
+        {
+            return;
+        }
+
+        var searchCancellation = new CancellationTokenSource();
+        _routeSearchCancellation = searchCancellation;
+        _isSearching = true;
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), searchCancellation.Token);
+            var results = await RouteCatalogueClient.SearchAsync(query, searchCancellation.Token);
+            if (ReferenceEquals(_routeSearchCancellation, searchCancellation))
+            {
+                _routeSearchResults = results;
+            }
+        }
+        catch (OperationCanceledException) when (searchCancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException ||
+            exception is OperationCanceledException &&
+                !searchCancellation.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_routeSearchCancellation, searchCancellation))
+            {
+                _routeSearchError = exception is OperationCanceledException
+                    ? "Route search timed out. Try again."
+                    : "TfL route search is unavailable. Try again.";
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_routeSearchCancellation, searchCancellation))
+            {
+                _routeSearchCancellation = null;
+                _isSearching = false;
+                await InvokeAsync(StateHasChanged);
+            }
+
+            searchCancellation.Dispose();
+        }
+    }
+
+    private async Task LoadRouteDetailsAsync(RouteSearchResultDto route)
+    {
+        _routeDetailsCancellation?.Cancel();
+        var detailsCancellation = new CancellationTokenSource();
+        _routeDetailsCancellation = detailsCancellation;
+        _selectedRoute = null;
+        _routeSearchError = null;
+        _isLoadingRoute = true;
+
+        try
+        {
+            var details = await RouteCatalogueClient.GetRouteAsync(
+                route.RouteId,
+                detailsCancellation.Token);
+            if (!ReferenceEquals(_routeDetailsCancellation, detailsCancellation))
+            {
+                return;
+            }
+
+            _selectedRoute = details is null
+                ? null
+                : details with { Name = route.Name };
+            if (_selectedRoute is null || _selectedRoute.Variants.Count == 0)
+            {
+                _routeSearchError = "TfL returned no route directions for this route.";
+            }
+        }
+        catch (OperationCanceledException) when (detailsCancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException or
+                InvalidDataException ||
+            exception is OperationCanceledException &&
+                !detailsCancellation.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_routeDetailsCancellation, detailsCancellation))
+            {
+                _routeSearchError = exception is OperationCanceledException
+                    ? "Route details timed out. Try again."
+                    : "Could not load route directions from TfL.";
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_routeDetailsCancellation, detailsCancellation))
+            {
+                _routeDetailsCancellation = null;
+                _isLoadingRoute = false;
+                await InvokeAsync(StateHasChanged);
+            }
+
+            detailsCancellation.Dispose();
+        }
+    }
+
+    private static string NormalizeRouteSearchQuery(string query)
+    {
+        var normalizedQuery = query.Trim();
+        return normalizedQuery.StartsWith("route ", StringComparison.OrdinalIgnoreCase)
+            ? normalizedQuery[6..].Trim()
+            : normalizedQuery;
+    }
+
+    private void CancelRouteSearch()
+    {
+        _routeSearchCancellation?.Cancel();
+        _routeSearchCancellation = null;
+        _isSearching = false;
+    }
+
+    private async Task FitRouteToMapAsync()
+    {
+        if (!_mapReady)
+        {
+            return;
+        }
+
+        try
+        {
+            await MapInterop.FitRouteAsync();
+        }
+        catch (JSException exception)
+        {
+            _mapStatus = $"Could not fit the route on the map: {exception.Message}";
+        }
+    }
+
+    private async Task ToggleRouteDirectionAsync()
+    {
+        _showMenu = false;
+        _showFavouritePicker = false;
+        _replacementSlotIndex = null;
+        try
+        {
+            var route = _activeRouteDetails
+                ?? await RouteCatalogueClient.GetRouteAsync(_routeId);
+            var nextVariant = route?.Variants
+                .FirstOrDefault(variant => variant.VariantId != _variantId);
+            if (route is null || nextVariant is null)
+            {
+                _mapStatus = $"No alternate direction is available for Route {_routeName}.";
+                return;
+            }
+
+            await SelectRouteAsync(route with { Name = _routeName }, nextVariant);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException or
+                InvalidDataException or
+                OperationCanceledException)
+        {
+            _mapStatus = exception is OperationCanceledException
+                ? $"Route {_routeName} direction lookup timed out."
+                : $"Could not load Route {_routeName} directions from TfL.";
+        }
+    }
+
+    private void OpenFavouritePicker()
+    {
+        _showMenu = true;
+        _showSearch = false;
+        _showFavouritePicker = true;
+        _replacementSlotIndex = null;
+        _favouriteMessage = $"Choose a slot for Route {_routeName} towards {_destination}.";
+    }
+
+    private void ToggleAbout() => _showAbout = !_showAbout;
+
+    private void CancelFavouriteReplacement() => _replacementSlotIndex = null;
+
+    private async Task HandleFavouriteSlotClickAsync(int slotIndex)
+    {
+        var favourite = _favouriteSlots[slotIndex];
+        if (favourite is null)
+        {
+            await SaveCurrentRouteToSlotAsync(slotIndex);
+            return;
+        }
+
+        await SelectFavouriteAsync(favourite);
+    }
+
+    private async Task HandleMenuFavouriteClickAsync(int slotIndex)
+    {
+        if (_showFavouritePicker)
+        {
+            await ChooseFavouriteSlotAsync(slotIndex);
+            return;
+        }
+
+        await HandleFavouriteSlotClickAsync(slotIndex);
+    }
+
+    private async Task ChooseFavouriteSlotAsync(int slotIndex)
+    {
+        var existingFavourite = _favouriteSlots[slotIndex];
+        if (existingFavourite is not null &&
+            IsSameRoute(existingFavourite, CreateCurrentFavourite(slotIndex + 1)))
+        {
+            _favouriteMessage = $"This route is already saved in slot {slotIndex + 1}.";
+            return;
+        }
+
+        var duplicateSlot = FindDuplicateSlot(slotIndex);
+        if (duplicateSlot >= 0)
+        {
+            _favouriteMessage = $"This route is already saved in slot {duplicateSlot + 1}.";
+            return;
+        }
+
+        if (existingFavourite is not null)
+        {
+            _replacementSlotIndex = slotIndex;
+            _favouriteMessage = null;
+            return;
+        }
+
+        await SaveCurrentRouteToSlotAsync(slotIndex);
+    }
+
+    private async Task ConfirmFavouriteReplacementAsync()
+    {
+        if (_replacementSlotIndex is not { } slotIndex)
+        {
+            return;
+        }
+
+        await SaveCurrentRouteToSlotAsync(slotIndex);
+    }
+
+    private async Task SaveCurrentRouteToSlotAsync(int slotIndex)
+    {
+        if (_isSavingFavourite)
+        {
+            return;
+        }
+
+        var duplicateSlot = FindDuplicateSlot(slotIndex);
+        if (duplicateSlot >= 0)
+        {
+            _favouriteMessage = $"This route is already saved in slot {duplicateSlot + 1}.";
+            _mapStatus = _favouriteMessage;
+            return;
+        }
+
+        var updatedSlots = _favouriteSlots.ToArray();
+        updatedSlots[slotIndex] = CreateCurrentFavourite(slotIndex + 1);
+        if (await PersistFavouritesAsync(updatedSlots))
+        {
+            _replacementSlotIndex = null;
+            _showFavouritePicker = false;
+            _favouriteMessage = $"Saved Route {_routeName} towards {_destination} in slot {slotIndex + 1}.";
+        }
+    }
+
+    private async Task ClearFavouriteAsync(int slotIndex)
+    {
+        if (_isSavingFavourite)
+        {
+            return;
+        }
+
+        var updatedSlots = _favouriteSlots.ToArray();
+        updatedSlots[slotIndex] = null;
+        if (await PersistFavouritesAsync(updatedSlots))
+        {
+            _replacementSlotIndex = null;
+            _favouriteMessage = $"Cleared favourite slot {slotIndex + 1}.";
+        }
+    }
+
+    private async Task<bool> PersistFavouritesAsync(FavouriteRoute?[] updatedSlots)
+    {
+        _isSavingFavourite = true;
+        try
+        {
+            var storedFavourites = updatedSlots
+                .OfType<FavouriteRoute>()
+                .OrderBy(favourite => favourite.SlotNumber)
+                .ToArray();
+            await BrowserFavouritesStore.SaveAsync(storedFavourites);
+            _favouriteSlots = updatedSlots;
+            return true;
+        }
+        catch (BrowserFavouritesStorageException)
+        {
+            _favouriteMessage = "Could not save favourites in this browser; your slots were not changed.";
+            _mapStatus = _favouriteMessage;
+            return false;
+        }
+        finally
+        {
+            _isSavingFavourite = false;
+        }
+    }
+
+    private async Task SelectFavouriteAsync(FavouriteRoute favourite)
+    {
+        _showMenu = false;
+        _showSearch = false;
+        _showFavouritePicker = false;
+        _replacementSlotIndex = null;
+
+        try
+        {
+            var route = string.Equals(
+                    favourite.RouteId,
+                    _routeId,
+                    StringComparison.OrdinalIgnoreCase)
+                ? _activeRouteDetails
+                : null;
+            route ??= await RouteCatalogueClient.GetRouteAsync(favourite.RouteId);
+            var variant = route?.Variants.FirstOrDefault(item =>
+                string.Equals(item.VariantId, favourite.VariantId, StringComparison.OrdinalIgnoreCase));
+            if (route is null || variant is null)
+            {
+                _favouriteMessage = $"Route {favourite.RouteId} is no longer available from TfL.";
+                return;
+            }
+
+            await SelectRouteAsync(route, variant);
+            _favouriteMessage = null;
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException or
+                InvalidDataException or
+                OperationCanceledException)
+        {
+            _favouriteMessage = exception is OperationCanceledException
+                ? $"Loading Route {favourite.RouteId} timed out."
+                : $"Could not load Route {favourite.RouteId} from TfL.";
+        }
+    }
+
+    private async Task SelectRouteAsync(
+        RouteDetailsDto route,
+        RouteVariantDto variant,
+        bool refreshVehicles = true)
+    {
+        _routeId = route.RouteId;
+        _routeName = route.Name;
+        _variantId = variant.VariantId;
+        _destination = variant.Destination;
+        _activeRouteDetails = route;
+        _showSearch = false;
+        _selectedRoute = null;
+        if (_mapReady)
+        {
+            try
+            {
+                await MapInterop.SetRouteAsync(route, _variantId);
+                await MapInterop.FitRouteAsync();
+            }
+            catch (JSException exception)
+            {
+                _mapStatus = $"Could not display Route {_routeName}: {exception.Message}";
+            }
+        }
+
+        if (refreshVehicles)
+        {
+            await RefreshVehiclesAsync(CancellationToken.None);
+        }
+    }
+
+    private int FindDuplicateSlot(int targetSlotIndex)
+    {
+        var current = CreateCurrentFavourite(targetSlotIndex + 1);
+        for (var index = 0; index < _favouriteSlots.Length; index++)
+        {
+            if (index != targetSlotIndex && IsSameRoute(_favouriteSlots[index], current))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private FavouriteRoute CreateCurrentFavourite(int slotNumber) =>
+        new(slotNumber, _routeId, _variantId, _destination);
+
+    private string GetRouteDirectionToggleLabel() =>
+        $"Switch to the other direction of Route {_routeName}";
+
+    private static bool IsSameRoute(FavouriteRoute? first, FavouriteRoute second) =>
+        first is not null &&
+        string.Equals(first.RouteId, second.RouteId, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(first.VariantId, second.VariantId, StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryNormalizeFavourite(
+        FavouriteRoute favourite,
+        out FavouriteRoute normalized)
+    {
+        if (favourite.SlotNumber is < 1 or > FavouriteSlotCount ||
+            !IsValidFavouriteRouteId(favourite.RouteId) ||
+            favourite.VariantId is not ("inbound" or "outbound") ||
+            string.IsNullOrWhiteSpace(favourite.Destination) ||
+            favourite.Destination.Length > 120)
+        {
+            normalized = default!;
+            return false;
+        }
+
+        normalized = favourite with
+        {
+            RouteId = favourite.RouteId.Trim(),
+            Destination = favourite.Destination.Trim()
+        };
+        return true;
+    }
+
+    private static bool IsValidFavouriteRouteId(string? routeId) =>
+        !string.IsNullOrWhiteSpace(routeId) &&
+        routeId.Length <= 12 &&
+        routeId.All(char.IsLetterOrDigit);
+
+    private static string GetFavouriteSlotLabel(int slotIndex, FavouriteRoute? favourite) =>
+        favourite is null
+            ? $"Add current route to favourite slot {slotIndex + 1}"
+            : $"Load route {favourite.RouteId} towards {favourite.Destination} from favourite slot {slotIndex + 1}";
+
+    private async Task LocateMeAsync()
+    {
+        try
+        {
+            var location = await BrowserLocation.GetCurrentPositionAsync();
+            await MapInterop.CentreOnLocationAsync(location.Latitude, location.Longitude);
+        }
+        catch (JSException exception)
+        {
+            _mapStatus = exception.Message;
+        }
+    }
+
+    private async Task UpdateVehiclesPeriodicallyAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RefreshVehiclesAsync(cancellationToken);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await RefreshVehiclesAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task RefreshVehiclesAsync(CancellationToken cancellationToken)
+    {
+        await _vehicleRefreshLock.WaitAsync(cancellationToken);
+        try
+        {
+            var feed = await LiveVehicleClient.GetVehiclesAsync(
+                _routeId,
+                _variantId,
+                cancellationToken);
+            await MapInterop.SetVehiclesAsync(feed.Vehicles, cancellationToken);
+            _vehicleStatus = DescribeVehicleFeed(feed);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or
+                System.Text.Json.JsonException or
+                InvalidOperationException ||
+            exception is OperationCanceledException &&
+                !cancellationToken.IsCancellationRequested)
+        {
+            _vehicleStatus = exception is OperationCanceledException
+                ? "Live feed request timed out · retrying automatically."
+                : "Live vehicle feed unavailable · retrying automatically.";
+            try
+            {
+                await MapInterop.SetVehiclesAsync([], cancellationToken);
+            }
+            catch (JSException mapException)
+            {
+                _mapStatus = $"Live vehicle markers could not be updated: {mapException.Message}";
+            }
+        }
+        catch (JSException exception)
+        {
+            _mapStatus = $"Live vehicle markers could not be updated: {exception.Message}";
+        }
+        finally
+        {
+            _vehicleRefreshLock.Release();
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private static string DescribeVehicleFeed(LiveVehicleFeedDto feed)
+    {
+        var liveCount = feed.Vehicles.Count(vehicle => !vehicle.IsStale);
+        var staleCount = feed.Vehicles.Count - liveCount;
+
+        if (!feed.IsAvailable)
+        {
+            return staleCount == 0
+                ? "Live feed unavailable · retrying automatically."
+                : $"Feed unavailable · {staleCount} cached bus{(staleCount == 1 ? string.Empty : "es")} shown as stale.";
+        }
+
+        if (feed.Vehicles.Count == 0)
+        {
+            return "No current buses reported for this direction.";
+        }
+
+        var status = $"{liveCount} live bus{(liveCount == 1 ? string.Empty : "es")}";
+        if (staleCount > 0)
+        {
+            status += $" · {staleCount} stale bus{(staleCount == 1 ? string.Empty : "es")}";
+        }
+
+        return feed.FetchedAtUtc is { } fetchedAt
+            ? $"{status} · feed checked {fetchedAt.ToLocalTime():HH:mm:ss}"
+            : status;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _routeSearchCancellation?.Cancel();
+        _routeDetailsCancellation?.Cancel();
+        if (_vehicleUpdateCancellation is not null)
+        {
+            await _vehicleUpdateCancellation.CancelAsync();
+            if (_vehicleUpdateTask is not null)
+            {
+                await _vehicleUpdateTask;
+            }
+
+            _vehicleUpdateCancellation.Dispose();
+        }
+
+        _vehicleRefreshLock.Dispose();
+
+        if (MapInterop is IAsyncDisposable disposable)
+        {
+            await disposable.DisposeAsync();
+        }
+    }
+}

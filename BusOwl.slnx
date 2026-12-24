@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BusOwl.Api/BusOwl.Api.csproj" />
+    <Project Path="src/BusOwl.Client/BusOwl.Client.csproj" />
+    <Project Path="src/BusOwl.Contracts/BusOwl.Contracts.csproj" />
+    <Project Path="src/BusOwl.Domain/BusOwl.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BusOwl.Api.Tests/BusOwl.Api.Tests.csproj" />
+    <Project Path="tests/BusOwl.Domain.Tests/BusOwl.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
