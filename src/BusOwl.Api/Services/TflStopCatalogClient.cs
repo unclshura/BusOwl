@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using BusOwl.Contracts;
@@ -8,7 +9,8 @@ namespace BusOwl.Api.Services;
 
 public sealed class TflStopCatalogClient(
     HttpClient httpClient,
-    IMemoryCache memoryCache) : IStopCatalogClient
+    IMemoryCache memoryCache,
+    BusOwlMetrics metrics) : IStopCatalogClient
 {
     private static readonly TimeSpan StopSearchCacheDuration = TimeSpan.FromMinutes(5);
 
@@ -36,76 +38,94 @@ public sealed class TflStopCatalogClient(
                 out IReadOnlyList<BusStopDto>? cached) &&
             cached is not null)
         {
+            metrics.RecordTflCacheLookup(BusOwlMetrics.TflStopSearchOperation, cacheHit: true);
             return cached;
         }
 
-        var requestUri = string.Create(
-            CultureInfo.InvariantCulture,
-            $"StopPoint?lat={latitude:F6}&lon={longitude:F6}&radius={radiusMeters}&stopTypes=NaptanPublicBusCoachTram&modes=bus");
-        using var response = await httpClient.GetAsync(
-            requestUri,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var document = await JsonDocument.ParseAsync(
-            stream,
-            cancellationToken: cancellationToken);
-        var stopPoints = GetRequiredArray(document.RootElement, "stopPoints");
-        var stops = new Dictionary<string, BusStopDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var stopPoint in stopPoints.EnumerateArray())
+        metrics.RecordTflCacheLookup(BusOwlMetrics.TflStopSearchOperation, cacheHit: false);
+        var requestStartedAt = Stopwatch.GetTimestamp();
+        try
         {
-            if (stopPoint.ValueKind != JsonValueKind.Object ||
-                !HasBusMode(stopPoint))
-            {
-                continue;
-            }
+            var requestUri = string.Create(
+                CultureInfo.InvariantCulture,
+                $"StopPoint?lat={latitude:F6}&lon={longitude:F6}&radius={radiusMeters}&stopTypes=NaptanPublicBusCoachTram&modes=bus");
+            using var response = await httpClient.GetAsync(
+                requestUri,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            response.EnsureSuccessStatusCode();
 
-            var stopId = ReadString(stopPoint, "id") ?? ReadString(stopPoint, "naptanId");
-            var name = ReadString(stopPoint, "commonName") ?? ReadString(stopPoint, "name");
-            if (stopId is null ||
-                name is null ||
-                !TryReadCoordinate(stopPoint, "lat", -90, 90, out var stopLatitude) ||
-                !TryReadCoordinate(stopPoint, "lon", -180, 180, out var stopLongitude))
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(
+                stream,
+                cancellationToken: cancellationToken);
+            var stopPoints = GetRequiredArray(document.RootElement, "stopPoints");
+            var stops = new Dictionary<string, BusStopDto>(StringComparer.OrdinalIgnoreCase);
+            foreach (var stopPoint in stopPoints.EnumerateArray())
             {
-                continue;
-            }
+                if (stopPoint.ValueKind != JsonValueKind.Object ||
+                    !HasBusMode(stopPoint))
+                {
+                    continue;
+                }
 
-            var lineIds = ParseLineIds(stopPoint);
-            if (lineIds.Length == 0)
-            {
-                continue;
-            }
+                var stopId = ReadString(stopPoint, "id") ?? ReadString(stopPoint, "naptanId");
+                var name = ReadString(stopPoint, "commonName") ?? ReadString(stopPoint, "name");
+                if (stopId is null ||
+                    name is null ||
+                    !TryReadCoordinate(stopPoint, "lat", -90, 90, out var stopLatitude) ||
+                    !TryReadCoordinate(stopPoint, "lon", -180, 180, out var stopLongitude))
+                {
+                    continue;
+                }
 
-            var distanceMeters = GeoDistance.Meters(
-                latitude,
-                longitude,
-                stopLatitude,
-                stopLongitude);
-            if (!double.IsFinite(distanceMeters) || distanceMeters > radiusMeters)
-            {
-                continue;
-            }
+                var lineIds = ParseLineIds(stopPoint);
+                if (lineIds.Length == 0)
+                {
+                    continue;
+                }
 
-            stops.TryAdd(
-                stopId,
-                new BusStopDto(
-                    stopId,
-                    name,
+                var distanceMeters = GeoDistance.Meters(
+                    latitude,
+                    longitude,
                     stopLatitude,
-                    stopLongitude,
-                    Math.Round(distanceMeters, 1),
-                    lineIds));
-        }
+                    stopLongitude);
+                if (!double.IsFinite(distanceMeters) || distanceMeters > radiusMeters)
+                {
+                    continue;
+                }
 
-        var orderedStops = stops.Values
-            .OrderBy(stop => stop.DistanceMeters)
-            .ThenBy(stop => stop.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(stop => stop.StopId, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        memoryCache.Set(cacheKey, orderedStops, StopSearchCacheDuration);
-        return orderedStops;
+                stops.TryAdd(
+                    stopId,
+                    new BusStopDto(
+                        stopId,
+                        name,
+                        stopLatitude,
+                        stopLongitude,
+                        Math.Round(distanceMeters, 1),
+                        lineIds));
+            }
+
+            var orderedStops = stops.Values
+                .OrderBy(stop => stop.DistanceMeters)
+                .ThenBy(stop => stop.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(stop => stop.StopId, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            memoryCache.Set(cacheKey, orderedStops, StopSearchCacheDuration);
+            metrics.RecordTflRequest(
+                BusOwlMetrics.TflStopSearchOperation,
+                BusOwlMetrics.OutcomeSuccess,
+                Stopwatch.GetElapsedTime(requestStartedAt));
+            return orderedStops;
+        }
+        catch
+        {
+            metrics.RecordTflRequest(
+                BusOwlMetrics.TflStopSearchOperation,
+                BusOwlMetrics.OutcomeError,
+                Stopwatch.GetElapsedTime(requestStartedAt));
+            throw;
+        }
     }
 
     private static bool HasBusMode(JsonElement stopPoint)

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using BusOwl.Contracts;
 using BusOwl.Domain;
@@ -24,7 +25,8 @@ public sealed partial class HomeRouteService(
     IStopCatalogClient stopCatalog,
     IRouteCatalogClient routeCatalog,
     ILiveVehicleService liveVehicleService,
-    ILogger<HomeRouteService> logger) : IHomeRouteService
+    ILogger<HomeRouteService> logger,
+    BusOwlMetrics metrics) : IHomeRouteService
 {
     private const int RouteFetchConcurrency = 4;
 
@@ -49,6 +51,7 @@ public sealed partial class HomeRouteService(
             throw new ArgumentOutOfRangeException(nameof(request));
         }
 
+        var requestStartedAt = Stopwatch.GetTimestamp();
         var currentStopsTask = stopCatalog.SearchStopsAsync(
             request.CurrentLatitude,
             request.CurrentLongitude,
@@ -65,6 +68,10 @@ public sealed partial class HomeRouteService(
         var homeStops = await homeStopsTask;
         if (currentStops.Count == 0 || homeStops.Count == 0)
         {
+            metrics.RecordHomeRequest(
+                BusOwlMetrics.HomeOutcomeNoStops,
+                Stopwatch.GetElapsedTime(requestStartedAt),
+                matchedRoutes: 0);
             return CreateEmptyView(
                 request,
                 currentStops,
@@ -87,6 +94,10 @@ public sealed partial class HomeRouteService(
             .ToArray();
         if (matchedRouteIds.Length == 0)
         {
+            metrics.RecordHomeRequest(
+                BusOwlMetrics.HomeOutcomeNoMatchedRoutes,
+                Stopwatch.GetElapsedTime(requestStartedAt),
+                matchedRoutes: 0);
             return CreateEmptyView(
                 request,
                 currentStops,
@@ -112,6 +123,7 @@ public sealed partial class HomeRouteService(
                     if (route is null)
                     {
                         failedRouteIds.Add(routeId);
+                        metrics.RecordHomeRouteFetchFailure();
                         return null;
                     }
 
@@ -126,6 +138,7 @@ public sealed partial class HomeRouteService(
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     failedRouteIds.Add(routeId);
+                    metrics.RecordHomeRouteFetchFailure();
                     LogRouteFetchFailed(logger, routeId, nameof(TimeoutException));
                     return null;
                 }
@@ -136,6 +149,7 @@ public sealed partial class HomeRouteService(
                         InvalidOperationException)
                 {
                     failedRouteIds.Add(routeId);
+                    metrics.RecordHomeRouteFetchFailure();
                     LogRouteFetchFailed(logger, routeId, exception.GetType().Name);
                     return null;
                 }
@@ -150,6 +164,10 @@ public sealed partial class HomeRouteService(
             .ToArray();
         if (routes.Length == 0)
         {
+            metrics.RecordHomeRequest(
+                BusOwlMetrics.HomeOutcomeRoutesUnavailable,
+                Stopwatch.GetElapsedTime(requestStartedAt),
+                matchedRouteIds.Length);
             return CreateEmptyView(
                 request,
                 currentStops,
@@ -222,6 +240,10 @@ public sealed partial class HomeRouteService(
             message = "No buses are currently heading towards home on the matched routes.";
         }
 
+        metrics.RecordHomeRequest(
+            BusOwlMetrics.HomeOutcomeOk,
+            Stopwatch.GetElapsedTime(requestStartedAt),
+            matchedRouteIds.Length);
         return new HomeViewDto(
             request.CurrentLatitude,
             request.CurrentLongitude,

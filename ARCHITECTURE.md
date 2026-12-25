@@ -45,7 +45,7 @@ flowchart TD
 ```
 
 - **Client** contains the Blazor pages and browser-facing services for route search, live vehicles, home stop/route requests, local favourites/home storage, geolocation and JavaScript map interop.
-- **API** registers provider clients, in-memory caches, live-vehicle and home route-matching services; maps HTTP endpoints; and serves the published PWA assets from `wwwroot`.
+- **API** registers provider clients, in-memory caches, live-vehicle and home route-matching services; maps HTTP endpoints; exposes OpenTelemetry ASP.NET Core, process, .NET runtime and custom BusOwl business metrics through a Prometheus scrape endpoint; and serves the published PWA assets from `wwwroot`.
 - **Contracts** contains route, stop, geometry and live-vehicle DTOs exchanged between the client and API.
 - **Domain** contains service abstractions and small domain rules. It does not own provider HTTP or browser behavior.
 - **Tests** use deterministic fixtures and mocked HTTP; automated tests do not depend on live transport services.
@@ -103,6 +103,7 @@ Vehicle positions are BODS GPS observations, not TfL arrival-prediction coordina
 | `GET` | `/api/home?lat={lat}&lon={lon}&radius={m}&homeLat={lat}&homeLon={lon}&homeRadius={m}` | Match routes between the current area and home stops and return matched geometry and vehicles towards home |
 | `GET` | `/health/live` | Liveness probe |
 | `GET` | `/health/ready` | Readiness probe |
+| `GET` | `/metrics` | Prometheus scrape endpoint with OpenTelemetry HTTP server, process, .NET runtime and custom BODS/TfL/home metrics |
 
 When hosted by the API, all client API calls are same-origin. A narrowly scoped CORS policy exists only for the local split-client development profiles.
 

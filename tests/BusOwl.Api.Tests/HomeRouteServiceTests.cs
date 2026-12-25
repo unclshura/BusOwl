@@ -65,11 +65,13 @@ public sealed class HomeRouteServiceTests
                     ]
                     : []);
         });
+        using var metrics = new BusOwlMetrics();
         var service = new HomeRouteService(
             stopCatalog,
             new StubRouteCatalogClient(routes),
             vehicleService,
-            NullLogger<HomeRouteService>.Instance);
+            NullLogger<HomeRouteService>.Instance,
+            metrics);
 
         var view = await service.GetHomeViewAsync(Request);
 
@@ -96,11 +98,13 @@ public sealed class HomeRouteServiceTests
             });
         var vehicleService = new StubLiveVehicleService((_, _) =>
             throw new AssertFailedException("Vehicle feed should not be requested."));
+        using var metrics = new BusOwlMetrics();
         var service = new HomeRouteService(
             stopCatalog,
             new StubRouteCatalogClient(new Dictionary<string, RouteDetailsDto>()),
             vehicleService,
-            NullLogger<HomeRouteService>.Instance);
+            NullLogger<HomeRouteService>.Instance,
+            metrics);
 
         var view = await service.GetHomeViewAsync(Request);
 
@@ -132,11 +136,13 @@ public sealed class HomeRouteServiceTests
         };
         var vehicleService = new StubLiveVehicleService((_, _) =>
             new LiveVehicleFeedDto(null, false, "Unavailable", []));
+        using var metrics = new BusOwlMetrics();
         var service = new HomeRouteService(
             stopCatalog,
             new StubRouteCatalogClient(routes),
             vehicleService,
-            NullLogger<HomeRouteService>.Instance);
+            NullLogger<HomeRouteService>.Instance,
+            metrics);
 
         var view = await service.GetHomeViewAsync(Request);
 
@@ -150,11 +156,13 @@ public sealed class HomeRouteServiceTests
     [TestMethod]
     public async Task GetHomeViewAsyncRejectsInvalidRequest()
     {
+        using var metrics = new BusOwlMetrics();
         var service = new HomeRouteService(
             new StubStopCatalogClient(new Dictionary<(double, double), IReadOnlyList<BusStopDto>>()),
             new StubRouteCatalogClient(new Dictionary<string, RouteDetailsDto>()),
             new StubLiveVehicleService((_, _) => throw new AssertFailedException()),
-            NullLogger<HomeRouteService>.Instance);
+            NullLogger<HomeRouteService>.Instance,
+            metrics);
 
         await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
             service.GetHomeViewAsync(Request with { CurrentRadiusMeters = 501 }));

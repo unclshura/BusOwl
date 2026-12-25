@@ -11,10 +11,12 @@ public sealed class BodsLiveVehicleServiceTests
     public async Task GetVehiclesAsyncThrottlesRetriesWhenTheFeedIsUnavailable()
     {
         var feedClient = new FailingBodsVehicleFeedClient();
+        using var metrics = new BusOwlMetrics();
         var service = new BodsLiveVehicleService(
             feedClient,
             new FixedTimeProvider(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)),
-            NullLogger<BodsLiveVehicleService>.Instance);
+            NullLogger<BodsLiveVehicleService>.Instance,
+            metrics);
 
         var route = CreateRoute(
             "42",
@@ -43,10 +45,12 @@ public sealed class BodsLiveVehicleServiceTests
             Position("TOO-OLD", "STOP-B", "North Terminal", "1", now.AddMinutes(-3).AddSeconds(-1)),
             Position("FUTURE", "STOP-B", "North Terminal", "1", now.AddSeconds(31))
         ]);
+        using var metrics = new BusOwlMetrics();
         var service = new BodsLiveVehicleService(
             feedClient,
             new FixedTimeProvider(now),
-            NullLogger<BodsLiveVehicleService>.Instance);
+            NullLogger<BodsLiveVehicleService>.Instance,
+            metrics);
         var route = CreateRoute(
             "42",
             ("inbound", "North Terminal", "STOP-B"),
@@ -79,10 +83,12 @@ public sealed class BodsLiveVehicleServiceTests
             Position("AMBIGUOUS", null, "Central", "2", now.AddSeconds(-10)),
             Position("CONFLICT", "STOP-B", "South Terminal", "2", now.AddSeconds(-10))
         ]);
+        using var metrics = new BusOwlMetrics();
         var service = new BodsLiveVehicleService(
             feedClient,
             new FixedTimeProvider(now),
-            NullLogger<BodsLiveVehicleService>.Instance);
+            NullLogger<BodsLiveVehicleService>.Instance,
+            metrics);
         var route = CreateRoute(
             "42",
             ("inbound", "North Terminal", "STOP-B"),
@@ -122,10 +128,12 @@ public sealed class BodsLiveVehicleServiceTests
             ],
             []
         ]);
+        using var metrics = new BusOwlMetrics();
         var service = new BodsLiveVehicleService(
             feedClient,
             timeProvider,
-            NullLogger<BodsLiveVehicleService>.Instance);
+            NullLogger<BodsLiveVehicleService>.Instance,
+            metrics);
         var route = CreateRoute(
             "42",
             ("inbound", "North Terminal", "STOP-B"),
@@ -161,10 +169,12 @@ public sealed class BodsLiveVehicleServiceTests
             Position("OTHER-CONFLICT", "17-IN-STOP", "West Terminal", "7", now, "17"),
             Position("UNRELATED", "OTHER-STOP", "North Terminal", "1", now, "42")
         ]);
+        using var metrics = new BusOwlMetrics();
         var service = new BodsLiveVehicleService(
             feedClient,
             new FixedTimeProvider(now),
-            NullLogger<BodsLiveVehicleService>.Instance);
+            NullLogger<BodsLiveVehicleService>.Instance,
+            metrics);
         var route = CreateRoute(
             "17",
             ("inbound", "East Terminal", "17-IN-STOP"),

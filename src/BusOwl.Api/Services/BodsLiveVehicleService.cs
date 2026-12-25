@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Xml;
 using BusOwl.Contracts;
@@ -8,7 +9,8 @@ namespace BusOwl.Api.Services;
 public sealed partial class BodsLiveVehicleService(
     IBodsVehicleFeedClient feedClient,
     TimeProvider timeProvider,
-    ILogger<BodsLiveVehicleService> logger) : ILiveVehicleService, IDisposable
+    ILogger<BodsLiveVehicleService> logger,
+    BusOwlMetrics metrics) : ILiveVehicleService, IDisposable
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(60);
@@ -56,7 +58,16 @@ public sealed partial class BodsLiveVehicleService(
             .Where(position => IsForRequestedRoute(position, route.RouteId))
             .OrderByDescending(position => position.RecordedAtUtc)
             .DistinctBy(position => position.VehicleId, StringComparer.OrdinalIgnoreCase)
-            .Select(position => (Position: position, VariantId: ResolveVariant(position, route)))
+            .Select(position =>
+            {
+                var resolvedVariantId = ResolveVariant(position, route);
+                if (resolvedVariantId is null)
+                {
+                    metrics.RecordBodsVariantUnresolved();
+                }
+
+                return (Position: position, VariantId: resolvedVariantId);
+            })
             .Where(item => item.VariantId is not null &&
                 (includeOppositeDirection ||
                     string.Equals(item.VariantId, variantId, StringComparison.OrdinalIgnoreCase)))
@@ -86,15 +97,24 @@ public sealed partial class BodsLiveVehicleService(
                 return cachedFeed;
             }
 
+            var refreshStartedAt = Stopwatch.GetTimestamp();
             try
             {
                 var positions = await feedClient.GetPositionsAsync(cancellationToken);
                 var fetchedAtUtc = timeProvider.GetUtcNow();
+                var mergedPositions = MergePositions(cachedFeed.Positions, positions, fetchedAtUtc);
                 cachedFeed = new CachedFeed(
-                    MergePositions(cachedFeed.Positions, positions, fetchedAtUtc),
+                    mergedPositions,
                     fetchedAtUtc,
                     fetchedAtUtc + RefreshInterval,
                     true);
+                metrics.RecordBodsFeedRefreshSuccess(
+                    fetchedAtUtc,
+                    positions.Count,
+                    mergedPositions.Length);
+                metrics.RecordBodsFeedRefresh(
+                    BusOwlMetrics.OutcomeSuccess,
+                    Stopwatch.GetElapsedTime(refreshStartedAt));
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -103,6 +123,9 @@ public sealed partial class BodsLiveVehicleService(
                     RefreshAfterUtc = timeProvider.GetUtcNow() + RefreshInterval,
                     IsAvailable = false
                 };
+                metrics.RecordBodsFeedRefresh(
+                    BusOwlMetrics.OutcomeTimeout,
+                    Stopwatch.GetElapsedTime(refreshStartedAt));
                 LogRefreshTimedOut(logger);
             }
             catch (Exception exception) when (
@@ -116,6 +139,9 @@ public sealed partial class BodsLiveVehicleService(
                     RefreshAfterUtc = timeProvider.GetUtcNow() + RefreshInterval,
                     IsAvailable = false
                 };
+                metrics.RecordBodsFeedRefresh(
+                    BusOwlMetrics.OutcomeFailure,
+                    Stopwatch.GetElapsedTime(refreshStartedAt));
                 LogRefreshFailed(logger, exception.GetType().Name);
             }
 

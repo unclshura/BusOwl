@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.StaticFiles;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 using BusOwl.Contracts;
 using BusOwl.Api.Services;
 using BusOwl.Domain;
@@ -9,6 +11,14 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("BusOwl.Api"))
+    .WithMetrics(metrics => metrics
+        .AddAspNetCoreInstrumentation()
+        .AddMeter(BusOwlMetrics.MeterName)
+        .AddProcessInstrumentation()
+        .AddRuntimeInstrumentation()
+        .AddPrometheusExporter());
 builder.Services.AddMemoryCache();
 builder.Services.AddCors(options =>
     options.AddPolicy("BlazorDevelopment", policy =>
@@ -35,6 +45,7 @@ builder.Services.AddHttpClient<IStopCatalogClient, TflStopCatalogClient>(client 
     })
     .RemoveAllLoggers();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<BusOwlMetrics>();
 builder.Services.AddSingleton<IBodsVehicleFeedClient, BodsSiriClient>();
 builder.Services.AddSingleton<ILiveVehicleService, BodsLiveVehicleService>();
 builder.Services.AddScoped<IHomeRouteService, HomeRouteService>();
@@ -221,6 +232,7 @@ contentTypes.Mappings[".dat"] = "application/octet-stream";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
 app.MapHealthChecks("/health/live");
 app.MapHealthChecks("/health/ready");
+app.MapPrometheusScrapingEndpoint("/metrics");
 app.MapFallbackToFile("index.html");
 app.Run();
 

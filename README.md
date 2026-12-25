@@ -65,7 +65,7 @@ In a second terminal, run the client:
 dotnet run --project src\BusOwl.Client --launch-profile https
 ```
 
-Open `https://localhost:7136/`. The development client calls the API at `https://localhost:7035/`; the API allows the local client origins defined in `src\BusOwl.Api\Program.cs`. The API exposes `/api/routes`, `/api/routes/{routeId}`, `/api/vehicles/{routeId}/{variantId}`, `/api/stops`, `/api/home`, `/health/live` and `/health/ready`. In production, the container serves the PWA and API from one origin.
+Open `https://localhost:7136/`. The development client calls the API at `https://localhost:7035/`; the API allows the local client origins defined in `src\BusOwl.Api\Program.cs`. The API exposes `/api/routes`, `/api/routes/{routeId}`, `/api/vehicles/{routeId}/{variantId}`, `/api/stops`, `/api/home`, `/health/live`, `/health/ready` and `/metrics`. In production, the container serves the PWA and API from one origin.
 
 ## Build and test
 
@@ -124,5 +124,6 @@ The chart defaults to host `busowl.shaba.uk`, ingress class `traefik`, and TLS S
 
 - The API needs outbound HTTPS access to TfL and BODS. A missing or invalid BODS key makes the live feed unavailable; route search and route geometry use TfL independently.
 - Route/vehicle caches are in process memory. The default Helm replica count is one; multiple replicas will each maintain their own cache and fetch schedule.
+- `GET /metrics` exposes Prometheus text metrics from OpenTelemetry: ASP.NET Core HTTP server request metrics (`http_server_request_duration_seconds`), process CPU, memory, thread, handle and uptime metrics, .NET runtime GC, JIT, assembly, thread-pool and lock-contention metrics, and BusOwl custom metrics for BODS feed refreshes (`busowl_bods_*`), TfL requests/cache lookups (`busowl_tfl_*`) and home route matching (`busowl_home_*`). Scrape it over the service's HTTP port.
 - Provider data and network connectivity determine whether a route has live buses at any given time. The app does not synthesize vehicle positions.
 - Browser geolocation requires the user's permission and a secure context. Home mode requests the current position on activation and on each 15-second refresh; if permission is denied or unavailable, the app shows the error and retries automatically. Its behavior, installed-PWA behavior, and mobile/device checks are not assumed to be verified; see [`doc\progress.md`](doc/progress.md) for recorded evidence.

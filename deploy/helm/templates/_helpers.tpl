@@ -33,3 +33,14 @@ helm.sh/chart: {{ include "busowl.chart" . }}
 app.kubernetes.io/name: {{ include "busowl.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
+
+{{/*
+Create the name of the service account to use
+*/}}
+{{- define "busowl.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- default (include "busowl.fullname" .) .Values.serviceAccount.name }}
+{{- else }}
+{{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}

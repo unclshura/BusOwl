@@ -74,7 +74,8 @@ public sealed class TflStopCatalogClientTests
                 """));
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new TflStopCatalogClient(httpClient, cache);
+        using var metrics = new BusOwlMetrics();
+        var client = new TflStopCatalogClient(httpClient, cache, metrics);
 
         var stops = await client.SearchStopsAsync(51.5, 0, 100);
 
@@ -112,7 +113,8 @@ public sealed class TflStopCatalogClientTests
                 """));
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new TflStopCatalogClient(httpClient, cache);
+        using var metrics = new BusOwlMetrics();
+        var client = new TflStopCatalogClient(httpClient, cache, metrics);
 
         var first = await client.SearchStopsAsync(51.5, 0, 250);
         var second = await client.SearchStopsAsync(51.5, 0, 250);
@@ -132,7 +134,8 @@ public sealed class TflStopCatalogClientTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new TflStopCatalogClient(httpClient, cache);
+        using var metrics = new BusOwlMetrics();
+        var client = new TflStopCatalogClient(httpClient, cache, metrics);
 
         await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() =>
             client.SearchStopsAsync(91, 0, 100));

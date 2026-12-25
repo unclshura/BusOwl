@@ -5,7 +5,40 @@ Accept: application/json
 
 ###
 
-GET {{BusOwl.Api_HostAddress}}/weatherforecast/
+GET {{BusOwl.Api_HostAddress}}/api/routes?query=1
 Accept: application/json
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/api/routes/1
+Accept: application/json
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/api/vehicles/1/inbound
+Accept: application/json
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/api/stops?lat=51.5074&lon=-0.1278&radius=100
+Accept: application/json
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/api/home?lat=51.5074&lon=-0.1278&radius=100&homeLat=51.5155&homeLon=-0.0922&homeRadius=250
+Accept: application/json
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/health/live
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/health/ready
+
+###
+
+GET {{BusOwl.Api_HostAddress}}/metrics
+Accept: text/plain
 
 ###

@@ -35,7 +35,8 @@ public sealed class TflRouteCatalogClientTests
                 """));
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new TflRouteCatalogClient(httpClient, cache);
+        using var metrics = new BusOwlMetrics();
+        var client = new TflRouteCatalogClient(httpClient, cache, metrics);
 
         var results = await client.SearchAsync(" 42 ");
 
@@ -58,7 +59,8 @@ public sealed class TflRouteCatalogClientTests
                 : JsonResponse(RouteSequence("outbound", "South Terminal", 0.074)));
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new TflRouteCatalogClient(httpClient, cache);
+        using var metrics = new BusOwlMetrics();
+        var client = new TflRouteCatalogClient(httpClient, cache, metrics);
 
         var route = await client.GetRouteAsync("42");
 
@@ -84,7 +86,8 @@ public sealed class TflRouteCatalogClientTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new TflRouteCatalogClient(httpClient, cache);
+        using var metrics = new BusOwlMetrics();
+        var client = new TflRouteCatalogClient(httpClient, cache, metrics);
 
         var route = await client.GetRouteAsync("../42");
 

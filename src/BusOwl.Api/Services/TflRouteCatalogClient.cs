@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using BusOwl.Contracts;
@@ -7,7 +8,8 @@ namespace BusOwl.Api.Services;
 
 public sealed class TflRouteCatalogClient(
     HttpClient httpClient,
-    IMemoryCache memoryCache) : IRouteCatalogClient
+    IMemoryCache memoryCache,
+    BusOwlMetrics metrics) : IRouteCatalogClient
 {
     private static readonly TimeSpan SearchCacheDuration = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RouteCacheDuration = TimeSpan.FromHours(1);
@@ -29,48 +31,66 @@ public sealed class TflRouteCatalogClient(
                 out IReadOnlyList<RouteSearchResultDto>? cached) &&
             cached is not null)
         {
+            metrics.RecordTflCacheLookup(BusOwlMetrics.TflRouteSearchOperation, cacheHit: true);
             return cached;
         }
 
-        using var response = await httpClient.GetAsync(
-            $"Line/Search/{Uri.EscapeDataString(normalizedQuery)}?modes=bus",
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var document = await JsonDocument.ParseAsync(
-            stream,
-            cancellationToken: cancellationToken);
-        var matches = GetRequiredArray(document.RootElement, "searchMatches");
-        var results = new Dictionary<string, RouteSearchResultDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var match in matches.EnumerateArray())
+        metrics.RecordTflCacheLookup(BusOwlMetrics.TflRouteSearchOperation, cacheHit: false);
+        var requestStartedAt = Stopwatch.GetTimestamp();
+        try
         {
-            if (!string.Equals(ReadString(match, "mode"), "bus", StringComparison.OrdinalIgnoreCase))
+            using var response = await httpClient.GetAsync(
+                $"Line/Search/{Uri.EscapeDataString(normalizedQuery)}?modes=bus",
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(
+                stream,
+                cancellationToken: cancellationToken);
+            var matches = GetRequiredArray(document.RootElement, "searchMatches");
+            var results = new Dictionary<string, RouteSearchResultDto>(StringComparer.OrdinalIgnoreCase);
+            foreach (var match in matches.EnumerateArray())
             {
-                continue;
+                if (!string.Equals(ReadString(match, "mode"), "bus", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var routeId = ReadString(match, "lineId");
+                var name = ReadString(match, "lineName");
+                if (string.IsNullOrWhiteSpace(routeId) || string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+
+                results.TryAdd(routeId, new RouteSearchResultDto(routeId, name));
             }
 
-            var routeId = ReadString(match, "lineId");
-            var name = ReadString(match, "lineName");
-            if (string.IsNullOrWhiteSpace(routeId) || string.IsNullOrWhiteSpace(name))
-            {
-                continue;
-            }
-
-            results.TryAdd(routeId, new RouteSearchResultDto(routeId, name));
+            var orderedResults = results.Values
+                .OrderBy(
+                    result => string.Equals(result.RouteId, normalizedQuery, StringComparison.OrdinalIgnoreCase)
+                        ? 0
+                        : 1)
+                .ThenBy(result => result.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(50)
+                .ToArray();
+            memoryCache.Set(cacheKey, orderedResults, SearchCacheDuration);
+            metrics.RecordTflRequest(
+                BusOwlMetrics.TflRouteSearchOperation,
+                BusOwlMetrics.OutcomeSuccess,
+                Stopwatch.GetElapsedTime(requestStartedAt));
+            return orderedResults;
         }
-
-        var orderedResults = results.Values
-            .OrderBy(
-                result => string.Equals(result.RouteId, normalizedQuery, StringComparison.OrdinalIgnoreCase)
-                    ? 0
-                    : 1)
-            .ThenBy(result => result.Name, StringComparer.OrdinalIgnoreCase)
-            .Take(50)
-            .ToArray();
-        memoryCache.Set(cacheKey, orderedResults, SearchCacheDuration);
-        return orderedResults;
+        catch
+        {
+            metrics.RecordTflRequest(
+                BusOwlMetrics.TflRouteSearchOperation,
+                BusOwlMetrics.OutcomeError,
+                Stopwatch.GetElapsedTime(requestStartedAt));
+            throw;
+        }
     }
 
     public async Task<RouteDetailsDto?> GetRouteAsync(
@@ -86,24 +106,46 @@ public sealed class TflRouteCatalogClient(
         var cacheKey = $"tfl-route-details:{normalizedRouteId.ToUpperInvariant()}";
         if (memoryCache.TryGetValue(cacheKey, out RouteDetailsDto? cached))
         {
+            metrics.RecordTflCacheLookup(BusOwlMetrics.TflRouteDetailsOperation, cacheHit: true);
             return cached;
         }
 
-        var variants = await Task.WhenAll(
-            RouteDirections.Select(direction =>
-                GetVariantAsync(normalizedRouteId, direction, cancellationToken)));
-        var availableVariants = variants.OfType<RouteVariantDto>().ToArray();
-        if (availableVariants.Length == 0)
+        metrics.RecordTflCacheLookup(BusOwlMetrics.TflRouteDetailsOperation, cacheHit: false);
+        var requestStartedAt = Stopwatch.GetTimestamp();
+        try
         {
-            return null;
-        }
+            var variants = await Task.WhenAll(
+                RouteDirections.Select(direction =>
+                    GetVariantAsync(normalizedRouteId, direction, cancellationToken)));
+            var availableVariants = variants.OfType<RouteVariantDto>().ToArray();
+            if (availableVariants.Length == 0)
+            {
+                metrics.RecordTflRequest(
+                    BusOwlMetrics.TflRouteDetailsOperation,
+                    BusOwlMetrics.OutcomeNotFound,
+                    Stopwatch.GetElapsedTime(requestStartedAt));
+                return null;
+            }
 
-        var details = new RouteDetailsDto(
-            normalizedRouteId,
-            normalizedRouteId.ToUpperInvariant(),
-            availableVariants);
-        memoryCache.Set(cacheKey, details, RouteCacheDuration);
-        return details;
+            var details = new RouteDetailsDto(
+                normalizedRouteId,
+                normalizedRouteId.ToUpperInvariant(),
+                availableVariants);
+            memoryCache.Set(cacheKey, details, RouteCacheDuration);
+            metrics.RecordTflRequest(
+                BusOwlMetrics.TflRouteDetailsOperation,
+                BusOwlMetrics.OutcomeSuccess,
+                Stopwatch.GetElapsedTime(requestStartedAt));
+            return details;
+        }
+        catch
+        {
+            metrics.RecordTflRequest(
+                BusOwlMetrics.TflRouteDetailsOperation,
+                BusOwlMetrics.OutcomeError,
+                Stopwatch.GetElapsedTime(requestStartedAt));
+            throw;
+        }
     }
 
     public static bool IsValidRouteId(string? routeId) =>
