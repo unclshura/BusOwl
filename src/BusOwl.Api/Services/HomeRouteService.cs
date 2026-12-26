@@ -185,16 +185,6 @@ public sealed partial class HomeRouteService(
         {
             foreach (var variant in route.Variants)
             {
-                var homeSequences = variant.Stops
-                    .Where(stop => homeStopIds.Contains(stop.StopId))
-                    .Select(stop => stop.Sequence)
-                    .ToArray();
-                if (homeSequences.Length == 0)
-                {
-                    continue;
-                }
-
-                var lastHomeSequence = homeSequences.Max();
                 var feed = await liveVehicleService.GetVehiclesAsync(
                     route,
                     variant.VariantId,
@@ -211,8 +201,7 @@ public sealed partial class HomeRouteService(
                     if (vehicle.Latitude is not { } latitude ||
                         vehicle.Longitude is not { } longitude ||
                         !double.IsFinite(latitude) ||
-                        !double.IsFinite(longitude) ||
-                        !IsTowardsHome(latitude, longitude, variant.Stops, lastHomeSequence))
+                        !double.IsFinite(longitude))
                     {
                         continue;
                     }
@@ -237,7 +226,7 @@ public sealed partial class HomeRouteService(
         }
         else if (orderedVehicles.Length == 0)
         {
-            message = "No buses are currently heading towards home on the matched routes.";
+            message = "No buses are currently on the matched routes.";
         }
 
         metrics.RecordHomeRequest(
@@ -284,39 +273,6 @@ public sealed partial class HomeRouteService(
             null,
             vehicleFeedAvailable,
             message);
-
-    private static bool IsTowardsHome(
-        double latitude,
-        double longitude,
-        IReadOnlyList<RouteStopDto> stops,
-        int lastHomeSequence)
-    {
-        RouteStopDto? nearestStop = null;
-        var nearestDistance = double.PositiveInfinity;
-        foreach (var stop in stops)
-        {
-            var distance = GeoDistance.Meters(
-                latitude,
-                longitude,
-                stop.Latitude,
-                stop.Longitude);
-            if (!double.IsFinite(distance))
-            {
-                continue;
-            }
-
-            if (distance < nearestDistance ||
-                (distance == nearestDistance &&
-                 nearestStop is not null &&
-                 stop.Sequence < nearestStop.Sequence))
-            {
-                nearestStop = stop;
-                nearestDistance = distance;
-            }
-        }
-
-        return nearestStop is not null && nearestStop.Sequence <= lastHomeSequence;
-    }
 
     private static int RouteSortKey(string routeId) =>
         int.TryParse(routeId, out var numericRouteId) ? numericRouteId : int.MaxValue;

@@ -18,7 +18,7 @@ public sealed class HomeRouteServiceTests
     private static readonly string[] ExpectedMatchedRouteIds = ["17", "42"];
 
     [TestMethod]
-    public async Task GetHomeViewAsyncIntersectsRoutesAndKeepsOnlyBusesBeforeHomeStops()
+    public async Task GetHomeViewAsyncIncludesBusesInBothDirectionsOnMatchedRoutes()
     {
         var stopCatalog = new StubStopCatalogClient(
             new Dictionary<(double, double), IReadOnlyList<BusStopDto>>
@@ -41,7 +41,9 @@ public sealed class HomeRouteServiceTests
                     "42",
                     "outbound",
                     "South Terminal",
-                    RouteStop("ORIGIN", "Origin", 51.49, 0, 1))),
+                    RouteStop("BEYOND", "Beyond", 51.52, 0, 1),
+                    RouteStop("HOME", "Home Stop", 51.51, 0, 2),
+                    RouteStop("ORIGIN", "Origin", 51.49, 0, 3))),
             ["17"] = Route(
                 "17",
                 Variant(
@@ -63,7 +65,10 @@ public sealed class HomeRouteServiceTests
                         Vehicle("42", "inbound", "BEYOND", 51.5199, 0),
                         Vehicle("42", "inbound", "NO-POSITION", null, null)
                     ]
-                    : []);
+                    : [
+                        Vehicle("42", "outbound", "AWAY", 51.5101, 0),
+                        Vehicle("42", "outbound", "PAST-ORIGIN", 51.4899, 0)
+                    ]);
         });
         using var metrics = new BusOwlMetrics();
         var service = new HomeRouteService(
@@ -78,13 +83,15 @@ public sealed class HomeRouteServiceTests
         CollectionAssert.AreEqual(ExpectedMatchedRouteIds, view.MatchedRouteIds.ToArray());
         Assert.AreEqual(1, view.Routes.Count);
         Assert.AreEqual("42", view.Routes[0].RouteId);
-        Assert.AreEqual("inbound", view.Routes[0].Variants.Single().VariantId);
-        Assert.AreEqual(1, view.Vehicles.Count);
+        Assert.AreEqual(2, view.Routes[0].Variants.Count);
+        Assert.AreEqual(4, view.Vehicles.Count);
         Assert.AreEqual("APPROACHING", view.Vehicles[0].VehicleId);
+        Assert.AreEqual("AWAY", view.Vehicles[1].VehicleId);
+        Assert.AreEqual("BEYOND", view.Vehicles[2].VehicleId);
         Assert.IsTrue(view.IsVehicleFeedAvailable);
         Assert.IsNull(view.Message);
         Assert.AreEqual(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero), view.FetchedAtUtc);
-        Assert.AreEqual(1, vehicleService.CallCount);
+        Assert.AreEqual(2, vehicleService.CallCount);
     }
 
     [TestMethod]
@@ -212,7 +219,8 @@ public sealed class HomeRouteServiceTests
             longitude,
             null,
             new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero),
-            false);
+            false,
+            variantId);
 
     private sealed class StubStopCatalogClient(
         IReadOnlyDictionary<(double Latitude, double Longitude), IReadOnlyList<BusStopDto>> stops)

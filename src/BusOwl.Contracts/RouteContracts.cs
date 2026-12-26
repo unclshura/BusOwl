@@ -38,7 +38,8 @@ public sealed record LiveVehicleDto(
     double? Longitude,
     double? BearingDegrees,
     DateTimeOffset RecordedAtUtc,
-    bool IsStale);
+    bool IsStale,
+    string? Direction = null);
 
 public sealed record LiveVehicleFeedDto(
     DateTimeOffset? FetchedAtUtc,

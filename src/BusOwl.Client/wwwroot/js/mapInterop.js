@@ -835,11 +835,21 @@ function updateVehicleMarkerElement(entry, vehicle, selectedVariantId) {
 }
 
 function isOppositeDirection(vehicle, selectedVariantId) {
-    return typeof selectedVariantId === "string" &&
+    if (typeof selectedVariantId === "string" &&
         selectedVariantId.length > 0 &&
         typeof vehicle.variantId === "string" &&
         vehicle.variantId.length > 0 &&
-        vehicle.variantId.toLowerCase() !== selectedVariantId.toLowerCase();
+        vehicle.variantId.toLowerCase() !== selectedVariantId.toLowerCase()) {
+        return true;
+    }
+
+    // Home mode: use the vehicle's direction from the variant
+    if (typeof vehicle.direction === "string" &&
+        vehicle.direction.length > 0) {
+        return vehicle.direction.toLowerCase() === "outbound";
+    }
+
+    return false;
 }
 
 function getVehicleBearing(vehicle) {

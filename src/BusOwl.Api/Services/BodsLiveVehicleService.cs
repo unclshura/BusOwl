@@ -71,7 +71,7 @@ public sealed partial class BodsLiveVehicleService(
             .Where(item => item.VariantId is not null &&
                 (includeOppositeDirection ||
                     string.Equals(item.VariantId, variantId, StringComparison.OrdinalIgnoreCase)))
-            .Select(item => ToDto(item.Position, route.RouteId, item.VariantId!, now))
+            .Select(item => ToDto(item.Position, route.RouteId, item.VariantId!, now, GetVariantDirection(route, item.VariantId!)))
             .OfType<LiveVehicleDto>()
             .OrderBy(vehicle => vehicle.VehicleId, StringComparer.Ordinal)
             .ToArray();
@@ -186,7 +186,8 @@ public sealed partial class BodsLiveVehicleService(
         BodsVehiclePosition position,
         string routeId,
         string variantId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? direction)
     {
         var age = now - position.RecordedAtUtc;
         if (age > MaximumDisplayAge || age < -MaximumFutureSkew)
@@ -204,8 +205,15 @@ public sealed partial class BodsLiveVehicleService(
             position.Longitude,
             position.BearingDegrees,
             position.RecordedAtUtc,
-            age > StaleAfter);
+            age > StaleAfter,
+            direction);
     }
+
+    private static string? GetVariantDirection(RouteDetailsDto route, string variantId) =>
+        route.Variants
+            .FirstOrDefault(variant =>
+                string.Equals(variant.VariantId, variantId, StringComparison.OrdinalIgnoreCase))
+            ?.Direction;
 
     private static bool IsForRequestedRoute(BodsVehiclePosition position, string routeId) =>
         string.Equals(position.OperatorRef, "TFLO", StringComparison.OrdinalIgnoreCase) &&
