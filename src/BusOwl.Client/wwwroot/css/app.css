@@ -117,8 +117,17 @@ input:focus-visible {
     opacity: 0.6;
 }
 
-.fit-route-button {
+.right-group {
     margin-left: auto;
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+}
+
+@media (max-width: 440px) {
+    .right-group {
+        gap: 6px;
+    }
 }
 
 .route-chip {
