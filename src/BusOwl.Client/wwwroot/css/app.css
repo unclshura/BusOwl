@@ -169,7 +169,7 @@ input:focus-visible {
     display: grid;
     width: min(440px, calc(100vw - 28px));
     gap: 6px;
-    transform: translateX(-50%);
+    transform: translate(calc(-50% + 45px), 0);
 }
 
 .vehicle-status,
@@ -185,7 +185,7 @@ input:focus-visible {
 .favourite-slots {
     position: absolute;
     z-index: 3;
-    right: max(12px, env(safe-area-inset-right));
+    right: calc(max(12px, env(safe-area-inset-right)) + 45px);
     bottom: max(12px, env(safe-area-inset-bottom));
     left: max(12px, env(safe-area-inset-left));
     display: grid;
