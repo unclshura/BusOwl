@@ -135,7 +135,7 @@
                 </span>
             </button>
 
-            <button class="menu-action" type="button" disabled="@_isSavingFavourite || _isHomeMode"
+            <button class="menu-action" type="button" disabled="@_isSavingFavourite"
                     @onclick="OpenFavouritePicker">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M6 3.8h12v17l-6-3.8-6 3.8v-17Z" />
@@ -168,7 +168,7 @@
                     var slotIndex = index;
                     var favourite = _favouriteSlots[slotIndex];
                     <div @key="slotIndex" class="favourite-manager-row">
-                        <button class="favourite-choice" type="button" disabled="@_isSavingFavourite || _isHomeMode"
+                        <button class="favourite-choice" type="button" disabled="@_isSavingFavourite"
                                 @onclick="() => HandleMenuFavouriteClickAsync(slotIndex)">
                             <strong>Route slot @(slotIndex + 1)</strong>
                             <span>
@@ -272,7 +272,7 @@
                     @foreach (var variant in _selectedRoute.Variants)
                     {
                         <button @key="variant.VariantId" type="button"
-                                @onclick="() => SelectRouteAsync(_selectedRoute, variant)">
+                                @onclick="() => SelectRouteFromSearchAsync(_selectedRoute, variant)">
                             Route @_selectedRoute.Name · towards @variant.Destination
                         </button>
                     }
@@ -387,6 +387,7 @@
     private double?                             _homeSearchLatitude;
     private double?                             _homeSearchLongitude;
     private int?                                _replacementSlotIndex;
+    private int?                                _pendingFavouriteSlotIndex;
     private FavouriteRoute?[]                   _favouriteSlots = new FavouriteRoute?[RouteFavouriteSlotCount];
     private CancellationTokenSource?            _routeSearchCancellation;
     private CancellationTokenSource?            _routeDetailsCancellation;
@@ -618,6 +619,7 @@
         _replacementSlotIndex = null;
         if (!_showSearch)
         {
+            _pendingFavouriteSlotIndex = null;
             CancelRouteSearch();
         }
     }
@@ -1128,6 +1130,7 @@
         }
 
         _isHomeMode = true;
+        _pendingFavouriteSlotIndex = null;
         _homeSearchLatitude = null;
         _homeSearchLongitude = null;
         _homeViewError = null;
@@ -1402,7 +1405,12 @@
     {
         if (_isHomeMode)
         {
-            _favouriteMessage = "Open a route before adding it to favourites.";
+            _pendingFavouriteSlotIndex = null;
+            _showMenu = false;
+            _showFavouritePicker = false;
+            _replacementSlotIndex = null;
+            _showSearch = true;
+            _mapStatus = "Search and select a route first, then add it to favourites.";
             return;
         }
 
@@ -1424,7 +1432,12 @@
         {
             if (_isHomeMode)
             {
-                _favouriteMessage = "Open a route before saving it to favourites.";
+                _pendingFavouriteSlotIndex = slotIndex;
+                _showMenu = false;
+                _showFavouritePicker = false;
+                _replacementSlotIndex = null;
+                _showSearch = true;
+                _mapStatus = $"Search and select a route to save to slot {slotIndex + 1}.";
                 return;
             }
 
@@ -1549,8 +1562,24 @@
         }
     }
 
+    private async Task SelectRouteFromSearchAsync(RouteDetailsDto route, RouteVariantDto variant)
+    {
+        var pendingSlotIndex = _pendingFavouriteSlotIndex;
+        _pendingFavouriteSlotIndex = null;
+        await SelectRouteAsync(route, variant);
+        if (pendingSlotIndex is { } slotIndex)
+        {
+            await SaveCurrentRouteToSlotAsync(slotIndex);
+            if (!string.IsNullOrWhiteSpace(_favouriteMessage))
+            {
+                _mapStatus = _favouriteMessage;
+            }
+        }
+    }
+
     private async Task SelectFavouriteAsync(FavouriteRoute favourite)
     {
+        _pendingFavouriteSlotIndex = null;
         _showMenu = false;
         _showSearch = false;
         _showFavouritePicker = false;
