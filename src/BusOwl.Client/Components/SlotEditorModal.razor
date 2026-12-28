@@ -1,0 +1,217 @@
+@inject RouteCatalogueClient RouteCatalogueClient
+
+<section class="floating-panel search-panel" aria-label="Edit route slot">
+    <div class="panel-heading">
+        <h2>Edit slot @(Slot is not null ? Slot.SlotNumber : 1)</h2>
+        <button class="panel-close" type="button" aria-label="Close editor" @onclick="OnCancel">Close</button>
+    </div>
+
+    @if (_isLoadingRoute)
+    {
+        <p>Loading route details…</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(_searchError))
+    {
+        <p role="alert">@_searchError</p>
+    }
+    else if (_selectedRoute is not null)
+    {
+        <div class="route-info">
+            <strong>Route @_selectedRoute.Name</strong>
+            <p>Choose a direction to save</p>
+        </div>
+        <div class="direction-options">
+            @foreach (var variant in _selectedRoute.Variants)
+            {
+                <button type="button" @onclick="() => SelectVariantAsync(_selectedRoute, variant)">
+                    Towards @variant.Destination
+                </button>
+            }
+        </div>
+    }
+    else if (_routeResults.Count > 0)
+    {
+        <p>Search results:</p>
+        <div class="direction-options">
+            @foreach (var route in _routeResults)
+            {
+                <button type="button" @onclick="() => LoadRouteDetailsAsync(route)">
+                    Route @route.Name
+                </button>
+            }
+        </div>
+    }
+    else if (string.IsNullOrWhiteSpace(_searchQuery))
+    {
+        <p>Enter a route number or name to search.</p>
+    }
+    else
+    {
+        <p>No routes found for "@_searchQuery".</p>
+    }
+
+    <label for="slot-editor-query">Route search</label>
+    <input id="slot-editor-query" type="search" value="@_searchQuery"
+           @oninput="HandleSearchInput" placeholder="e.g. 1" />
+
+    <div class="confirmation-actions">
+        <button type="button" class="btn btn-danger" @onclick="ClearSlot">Clear slot</button>
+        <button type="button" class="btn" @onclick="OnCancel">Cancel</button>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public FavouriteRoute? Slot { get; set; }
+    [Parameter] public EventCallback<FavouriteRoute?> OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string _searchQuery = string.Empty;
+    private RouteDetailsDto? _selectedRoute;
+    private IReadOnlyList<RouteSearchResultDto> _routeResults = [];
+    private bool _isLoadingRoute;
+    private string? _searchError;
+    private CancellationTokenSource? _searchCancellation;
+    private CancellationTokenSource? _detailsCancellation;
+
+    private async Task HandleSearchInput(ChangeEventArgs args)
+    {
+        _searchQuery = args.Value?.ToString() ?? string.Empty;
+        _selectedRoute = null;
+        _routeResults = [];
+        _searchError = null;
+        _detailsCancellation?.Cancel();
+        _detailsCancellation = null;
+        _isLoadingRoute = false;
+
+        CancelSearch();
+        var query = NormalizeQuery(_searchQuery);
+        if (query.Length == 0)
+        {
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _searchCancellation = cancellation;
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellation.Token);
+            var results = await RouteCatalogueClient.SearchAsync(query, cancellation.Token);
+            if (ReferenceEquals(_searchCancellation, cancellation))
+            {
+                _routeResults = results;
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException ||
+            exception is OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_searchCancellation, cancellation))
+            {
+                _searchError = exception is OperationCanceledException
+                    ? "Route search timed out. Try again."
+                    : "TfL route search is unavailable. Try again.";
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_searchCancellation, cancellation))
+            {
+                _searchCancellation = null;
+                await InvokeAsync(StateHasChanged);
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void CancelSearch()
+    {
+        _searchCancellation?.Cancel();
+        _searchCancellation = null;
+    }
+
+    private static string NormalizeQuery(string query)
+    {
+        var normalized = query.Trim();
+        return normalized.StartsWith("route ", StringComparison.OrdinalIgnoreCase)
+            ? normalized[6..].Trim()
+            : normalized;
+    }
+
+    private async Task LoadRouteDetailsAsync(RouteSearchResultDto route)
+    {
+        _detailsCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _detailsCancellation = cancellation;
+        _selectedRoute = null;
+        _searchError = null;
+        _isLoadingRoute = true;
+
+        try
+        {
+            var details = await RouteCatalogueClient.GetRouteAsync(route.RouteId, cancellation.Token);
+            if (!ReferenceEquals(_detailsCancellation, cancellation))
+            {
+                return;
+            }
+
+            _selectedRoute = details is null ? null : details with { Name = route.Name };
+            if (_selectedRoute is null || _selectedRoute.Variants.Count == 0)
+            {
+                _searchError = "TfL returned no route directions for this route.";
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException or InvalidDataException ||
+            exception is OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_detailsCancellation, cancellation))
+            {
+                _searchError = exception is OperationCanceledException
+                    ? "Route details timed out. Try again."
+                    : "Could not load route directions from TfL.";
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_detailsCancellation, cancellation))
+            {
+                _detailsCancellation = null;
+                _isLoadingRoute = false;
+                await InvokeAsync(StateHasChanged);
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task SelectVariantAsync(RouteDetailsDto route, RouteVariantDto variant)
+    {
+        var slotNumber = Slot?.SlotNumber ?? 1;
+        var saved = new FavouriteRoute(slotNumber, route.RouteId, variant.VariantId, variant.Destination);
+        await OnSave.InvokeAsync(saved);
+    }
+
+    private void ClearSlot()
+    {
+        _searchQuery = string.Empty;
+        _selectedRoute = null;
+        _routeResults = [];
+        _searchError = null;
+        _ = OnSave.InvokeAsync(null);
+    }
+
+    public void Dispose()
+    {
+        _searchCancellation?.Cancel();
+        _searchCancellation?.Dispose();
+        _detailsCancellation?.Cancel();
+        _detailsCancellation?.Dispose();
+    }
+}

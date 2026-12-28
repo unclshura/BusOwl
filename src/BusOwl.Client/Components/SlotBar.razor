@@ -1,0 +1,179 @@
+﻿@implements IDisposable
+
+<nav class="favourite-slots" aria-label="Favourite locations and routes">
+    @if (HomeSlotLabel is not null)
+    {
+        <button type="button"
+                class="favourite-slot favourite-slot--home @(HomeSlotIsEmpty ? "is-empty" : "is-filled") @(HomeSlotActive ? "is-active" : "")"
+                aria-label="@HomeSlotLabel"
+                title="@HomeSlotLabel"
+                aria-pressed="@HomeSlotActive"
+                @onclick="HandleHomeClick"
+                @onpointerdown="e => HandleHomePointerDown(e)"
+                @onpointermove="HandlePointerMove"
+                @onpointerup="HandlePointerEnd"
+                @onpointercancel="HandlePointerCancel">
+            <span>Home</span>
+            <small>@HomeSlotSubtitle</small>
+        </button>
+    }
+
+    @foreach (var slotPair in IndexedSlots)
+    {
+        var i = slotPair.Index;
+        var slot = slotPair.Item;
+        var isActive = slot is not null && slot.SlotNumber - 1 == ActiveSlotIndex;
+        var isEmpty = slot is null;
+
+        <button @key="i" type="button"
+                class="favourite-slot @(isEmpty ? "is-empty" : "is-filled") @(isActive ? "is-active" : "")"
+                aria-label="@GetSlotLabel(i, slot)"
+                aria-pressed="@isActive"
+                @onclick="() => HandleClick(i)"
+                @onpointerdown="e => HandlePointerDown(i, e)"
+                @onpointermove="HandlePointerMove"
+                @onpointerup="HandlePointerEnd"
+                @onpointercancel="HandlePointerCancel">
+            <span>@(isEmpty ? "+" : slot?.RouteId ?? "")</span>
+            <small>@(isEmpty ? "Add route" : slot!.Destination)</small>
+        </button>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<FavouriteRoute?> Slots { get; set; } = [];
+
+    [Parameter]
+    public int ActiveSlotIndex { get; set; } = -1;
+
+    [Parameter]
+    public bool HomeSlotActive { get; set; }
+
+    [Parameter]
+    public string? HomeSlotLabel { get; set; }
+
+    [Parameter]
+    public string? HomeSlotSubtitle { get; set; }
+
+    [Parameter]
+    public bool HomeSlotIsEmpty { get; set; } = false;
+
+    [Parameter]
+    public EventCallback<int> OnActivateSlot { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnEditSlot { get; set; }
+
+    [Parameter]
+    public EventCallback OnActivateHome { get; set; }
+
+    [Parameter]
+    public EventCallback OnEditHome { get; set; }
+
+    private readonly LongPressStateMachine _longPress = new();
+    private CancellationTokenSource? _timerCts;
+
+    private IEnumerable<(int Index, FavouriteRoute? Item)> IndexedSlots =>
+        Slots.Select((slot, index) => (index, slot));
+
+    private static string GetSlotLabel(int index, FavouriteRoute? slot)
+    {
+        if (slot is null)
+            return $"Slot {index + 1}: Empty. Tap to add route.";
+        return $"Slot {index + 1}: Route {slot.RouteId} towards {slot.Destination}.";
+    }
+
+    private void HandleHomePointerDown(PointerEventArgs e)
+    {
+        CancelTimer();
+        _longPress.BeginPress(-1, e.ClientX, e.ClientY);
+
+        var cts = new CancellationTokenSource();
+        _timerCts = cts;
+        _ = RunLongPressTimerAsync(-1, cts.Token);
+    }
+
+    private void HandlePointerDown(int slotIndex, PointerEventArgs e)
+    {
+        CancelTimer();
+        _longPress.BeginPress(slotIndex, e.ClientX, e.ClientY);
+
+        var cts = new CancellationTokenSource();
+        _timerCts = cts;
+        _ = RunLongPressTimerAsync(slotIndex, cts.Token);
+    }
+
+    private async Task RunLongPressTimerAsync(int slotIndex, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(LongPressStateMachine.DefaultThresholdMs, ct);
+            if (_longPress.TryTriggerLongPress(slotIndex))
+            {
+                if (slotIndex == -1)
+                {
+                    await InvokeAsync(() => OnEditHome.InvokeAsync());
+                }
+                else
+                {
+                    await InvokeAsync(() => OnEditSlot.InvokeAsync(slotIndex));
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void HandlePointerMove(PointerEventArgs e)
+    {
+        if (_longPress.Move(e.ClientX, e.ClientY))
+        {
+            CancelTimer();
+        }
+    }
+
+    private void HandlePointerEnd(PointerEventArgs _)
+    {
+        CancelTimer();
+        _longPress.EndPress();
+    }
+
+    private void HandlePointerCancel(PointerEventArgs _)
+    {
+        CancelTimer();
+        _longPress.Cancel();
+    }
+
+    private async Task HandleClick(int slotIndex)
+    {
+        if (_longPress.ConsumeClickSuppression())
+        {
+            return;
+        }
+
+        if (slotIndex == -1)
+        {
+            await OnActivateHome.InvokeAsync();
+        }
+        else
+        {
+            await OnActivateSlot.InvokeAsync(slotIndex);
+        }
+    }
+
+    private Task HandleHomeClick() => HandleClick(-1);
+
+    private void CancelTimer()
+    {
+        if (_timerCts is not null)
+        {
+            _timerCts.Cancel();
+            _timerCts.Dispose();
+            _timerCts = null;
+        }
+    }
+
+    public void Dispose() => CancelTimer();
+}

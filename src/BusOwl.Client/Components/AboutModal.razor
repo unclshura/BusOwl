@@ -1,0 +1,27 @@
+<div class="about-section">
+    <button class="about-toggle" type="button" aria-expanded="@_showAbout" @onclick="ToggleAbout">
+        About BusOwl
+        <span aria-hidden="true">@(_showAbout ? "−" : "+")</span>
+    </button>
+    @if (_showAbout)
+    {
+        <div class="about-details">
+            <p>Live bus positions are provided by BODS. A bus missing from updates stays at its last position, is marked stale after one minute and is removed after three minutes.</p>
+            <p>Route geometry and ordered stops are provided by TfL. Bus positions come from BODS, not arrival predictions.</p>
+            <p class="attribution">Map data: OpenStreetMap contributors and OpenMapTiles via OpenFreeMap.</p>
+            <p>Your device location is used to centre the map and to find bus routes between your current area and your home stops. It is not stored on the server.</p>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _showAbout;
+
+    [Parameter] public EventCallback OnToggleAbout { get; set; }
+
+    private async Task ToggleAbout()
+    {
+        _showAbout = !_showAbout;
+        await OnToggleAbout.InvokeAsync();
+    }
+}

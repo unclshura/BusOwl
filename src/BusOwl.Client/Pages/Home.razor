@@ -7,6 +7,7 @@
 @inject HomeClient HomeClient
 @inject BrowserFavouritesStore BrowserFavouritesStore
 @inject BrowserHomeStore BrowserHomeStore
+@inject HomeApiState HomeApiState
 
 <PageTitle>BusOwl - Live bus map</PageTitle>
 
@@ -29,15 +30,7 @@
             </svg>
         </button>
         <div class="right-group">
-            @if (_apiLoading)
-            {
-                <span class="icon-button" aria-hidden="true" style="pointer-events: none; color: @( _apiError ? _radarErrorColor : _radarColor )">
-                    <svg viewBox="-1 0 24 24" aria-hidden="true" focusable="false">
-                        <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2" 
-                            d="M13.27 14.91a.554.554 0 0 1-.392-.946 6.201 6.201 0 1 0-8.763 0 .554.554 0 1 1-.784.784 7.31 7.31 0 1 1 10.331 0 .55.55 0 0 1-.392.162zm-2.16-2.159a.554.554 0 0 1-.392-.946 3.142 3.142 0 1 0-4.444 0 .554.554 0 0 1-.783.784 4.25 4.25 0 1 1 6.011 0 .553.553 0 0 1-.391.162zm-1.117 3.32H9.05V10.99a1.511 1.511 0 1 0-1.108 0v5.081H7a.554.554 0 0 0 0 1.109h2.993a.554.554 0 0 0 0-1.109z"/>
-                    </svg>
-                </span>
-            }
+            <ApiActivityIndicator />
             <button class="map-button icon-button fit-route-button" type="button" aria-label="@GetFitMapLabel()" title="@GetFitMapLabel()"
                     disabled="@(!_mapReady)" @onclick="FitRouteToMapAsync">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -92,68 +85,28 @@
         }
     </div>
 
-    <nav class="favourite-slots" aria-label="Favourite locations and routes">
-        <button type="button"
-                class="favourite-slot favourite-slot--home @(_homeLocation is null ? "is-empty" : "is-filled") @(_isHomeMode ? "is-active" : "")"
-                aria-label="@GetHomeSlotLabel()"
-                title="@GetHomeSlotLabel()"
-                aria-pressed="@_isHomeMode"
-                @onclick="HandleHomeSlotClickAsync"
-                @onpointerdown="e => HandleSlotPointerDown(-1, e)"
-                @onpointermove="HandleSlotPointerMove"
-                @onpointerup="HandleSlotPointerEnd"
-                @onpointercancel="HandleSlotPointerCancel">
-            <span>Home</span>
-            <small>@GetHomeSlotSubtitle()</small>
-        </button>
-        @for (var index = 0; index < _favouriteSlots.Length; index++)
-        {
-            var slotIndex = index;
-            var favourite = _favouriteSlots[slotIndex];
-            <button @key="slotIndex" type="button"
-                    class="favourite-slot @(favourite is null ? "is-empty" : "is-filled") @(!_isHomeMode && !_showHomeSetup && IsCurrentFavourite(favourite) ? "is-active" : "")"
-                    aria-label="@GetFavouriteSlotLabel(slotIndex, favourite)"
-                    title="@GetFavouriteSlotLabel(slotIndex, favourite)"
-                    @onclick="() => HandleSlotClickAsync(slotIndex)"
-                    @onpointerdown="e => HandleSlotPointerDown(slotIndex, e)"
-                    @onpointermove="HandleSlotPointerMove"
-                    @onpointerup="HandleSlotPointerEnd"
-                    @onpointercancel="HandleSlotPointerCancel">
-                <span>@(favourite is null ? "+" : favourite.RouteId)</span>
-                <small>@(favourite is null ? "Add route" : favourite.Destination)</small>
-            </button>
-        }
-    </nav>
+    <SlotBar Slots="@_favouriteSlots"
+             ActiveSlotIndex="GetActiveSlotIndex()"
+             HomeSlotActive="@_isHomeMode"
+             HomeSlotLabel="@GetHomeSlotLabel()"
+             HomeSlotSubtitle="@GetHomeSlotSubtitle()"
+             HomeSlotIsEmpty="@(_homeLocation is null)"
+             OnActivateSlot="HandleSlotClickAsync"
+             OnEditSlot="HandleSlotEditAsync"
+             OnActivateHome="HandleHomeSlotClickAsync"
+             OnEditHome="HandleHomeSlotEditAsync" />
 
-    @if (_showMenu)
-    {
-        <section class="floating-panel menu-panel" aria-label="Menu">
-            <div class="panel-heading">
-                <h2>BusOwl menu</h2>
-                <button class="panel-close" type="button" aria-label="Close menu" @onclick="ToggleMenuAsync">Close</button>
-            </div>
-
-            <section class="help-section">
-                <p>Long press slot to edit. In home mode click anywhere on map to set your position if GPS is not available or unreliable.</p>
-            </section>
-
-            <section class="about-section">
-                <button class="about-toggle" type="button" aria-expanded="@_showAbout" @onclick="ToggleAbout">
-                    About BusOwl
-                    <span aria-hidden="true">@(_showAbout ? "−" : "+")</span>
-                </button>
-                @if (_showAbout)
-                {
-                    <div class="about-details">
-                        <p>Live bus positions are provided by BODS. A bus missing from updates stays at its last position, is marked stale after one minute and is removed after three minutes.</p>
-                        <p>Route geometry and ordered stops are provided by TfL. Bus positions come from BODS, not arrival predictions.</p>
-                        <p class="attribution">Map data: OpenStreetMap contributors and OpenMapTiles via OpenFreeMap.</p>
-                        <p>Your device location is used to centre the map and to find bus routes between your current area and your home stops. It is not stored on the server.</p>
-                    </div>
-                }
-            </section>
-        </section>
-    }
+    <MenuModal
+        ShowMenu="@_showMenu"
+        ShowFavouritePicker="@_showFavouritePicker"
+        ShowHomeSetup="@_showHomeSetup"
+        ReplacementSlotIndex="@_replacementSlotIndex"
+        FavouriteMessage="@_favouriteMessage"
+        OnClose="ToggleMenuAsync"
+        OnChooseSlot="HandleFavouriteSlotClickAsync"
+        OnConfirmReplacement="ConfirmFavouriteReplacementAsync"
+        OnCancelReplacement="CancelFavouriteReplacement"
+        OnOpenHomeSetup="OpenHomeSetupFromMenuAsync" />
 
     @if (_showSearch)
     {
@@ -259,7 +212,6 @@
     "Map tiles may be unavailable. Route geometry remains available; check your connection.";
     private bool                                _showMenu;
     private bool                                _showSearch;
-    private bool                                _showAbout;
     private bool                                _showFavouritePicker;
     private bool                                _showHomeSetup;
     private bool                                _mapInitialised;
@@ -268,11 +220,7 @@
     private bool                                _isSavingHome;
     private bool                                _isSearching;
     private bool                                _isLoadingRoute;
-    private bool                                _apiLoading;
-    private bool                                _apiError;
 
-    private string                              _radarColor      => "rgba(100, 180, 255, 1)";
-    private string                              _radarErrorColor => "rgba(255, 100, 100, 1)";
     private bool                                _isHomeMode;
     private bool                                _isSearchingStops;
     private string                              _searchQuery     = string.Empty;
@@ -307,8 +255,6 @@
     private CancellationTokenSource?            _stopSearchCancellation;
     private Task?                               _vehicleUpdateTask;
     private readonly SemaphoreSlim              _vehicleRefreshLock = new(1, 1);
-    private readonly LongPressStateMachine      _slotLongPress = new();
-    private CancellationTokenSource?            _slotLongPressTimer;
     private CancellationTokenSource?            _messageDismissTimer;
 
     protected override async Task OnInitializedAsync()
@@ -397,21 +343,20 @@
         if (!_mapInitialised)
             return default!;
 
-        _apiLoading = true;
-        _apiError = false;
+        HomeApiState.CallAPI();
         await InvokeAsync(StateHasChanged);
 
         try
         {
             var result = await apiCall(cancellationToken);
-            _apiLoading = false;
+            HomeApiState.Complete();
             await InvokeAsync(StateHasChanged);
 
             return result;
         }
         catch (JSException exception)
         {
-            _apiError = true;
+            HomeApiState.Fail();
             _mapStatus = $"{errorMessage}: {exception.Message}";
             await InvokeAsync(StateHasChanged);
 
@@ -1246,6 +1191,18 @@
         string.Equals(favourite.RouteId, _routeId, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(favourite.VariantId, _variantId, StringComparison.OrdinalIgnoreCase);
 
+    private int GetActiveSlotIndex()
+    {
+        if (_isHomeMode || _showHomeSetup)
+            return -1;
+        for (var i = 0; i < _favouriteSlots.Length; i++)
+        {
+            if (IsCurrentFavourite(_favouriteSlots[i]))
+                return i;
+        }
+        return -1;
+    }
+
     private static bool IsValidHomeLocation(HomeLocation home) =>
         home.RadiusMeters is >= MinHomeRadiusMeters and <= MaxHomeRadiusMeters &&
         double.IsFinite(home.Latitude) &&
@@ -1336,8 +1293,6 @@
         SetFavouriteMessage($"Choose a slot for Route {_routeName} towards {_destination}.");
     }
 
-    private void ToggleAbout() => _showAbout = !_showAbout;
-
     private void CancelFavouriteReplacement() => _replacementSlotIndex = null;
 
     private void SetFavouriteMessage(string message)
@@ -1382,70 +1337,11 @@
         }
     }
 
-    private void HandleSlotPointerDown(int slotIndex, PointerEventArgs e)
-    {
-        CancelSlotLongPressTimer();
-        _slotLongPress.BeginPress(slotIndex, e.ClientX, e.ClientY);
+    private Task HandleSlotClickAsync(int slotIndex) => HandleFavouriteSlotClickAsync(slotIndex);
 
-        var cts = new CancellationTokenSource();
-        _slotLongPressTimer = cts;
-        _ = RunSlotLongPressTimerAsync(slotIndex, cts.Token);
-    }
+    private Task HandleSlotEditAsync(int slotIndex) => HandleSlotLongPressAsync(slotIndex);
 
-    private async Task RunSlotLongPressTimerAsync(int slotIndex, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(LongPressStateMachine.DefaultThresholdMs, ct);
-            if (_slotLongPress.TryTriggerLongPress(slotIndex))
-            {
-                await InvokeAsync(() => HandleSlotLongPressAsync(slotIndex));
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
-
-    private void HandleSlotPointerMove(PointerEventArgs e)
-    {
-        if (_slotLongPress.Move(e.ClientX, e.ClientY))
-        {
-            CancelSlotLongPressTimer();
-        }
-    }
-
-    private void HandleSlotPointerEnd(PointerEventArgs _)
-    {
-        CancelSlotLongPressTimer();
-        _slotLongPress.EndPress();
-    }
-
-    private void HandleSlotPointerCancel(PointerEventArgs _)
-    {
-        CancelSlotLongPressTimer();
-        _slotLongPress.Cancel();
-    }
-
-    private void CancelSlotLongPressTimer()
-    {
-        if (_slotLongPressTimer is not null)
-        {
-            _slotLongPressTimer.Cancel();
-            _slotLongPressTimer.Dispose();
-            _slotLongPressTimer = null;
-        }
-    }
-
-    private async Task HandleSlotClickAsync(int slotIndex)
-    {
-        if (_slotLongPress.ConsumeClickSuppression())
-        {
-            return;
-        }
-
-        await HandleFavouriteSlotClickAsync(slotIndex);
-    }
+    private Task HandleHomeSlotEditAsync() => HandleSlotLongPressAsync(-1);
 
     private async Task HandleSlotLongPressAsync(int slotIndex)
     {
@@ -1900,7 +1796,6 @@
         _routeDetailsCancellation?.Cancel();
         _stopSearchCancellation?.Cancel();
         _stopSearchCancellation?.Dispose();
-        CancelSlotLongPressTimer();
         CancelMessageDismissTimer();
         if (_vehicleUpdateCancellation is not null)
         {

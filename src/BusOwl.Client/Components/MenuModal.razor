@@ -1,0 +1,71 @@
+@if (ShowMenu)
+{
+    <section class="floating-panel menu-panel" aria-label="Menu">
+        <div class="panel-heading">
+            <h2>BusOwl menu</h2>
+            <button class="panel-close" type="button" aria-label="Close menu" @onclick="OnClose">Close</button>
+        </div>
+
+        <section class="help-section">
+            <p>Long press slot to edit. In home mode click anywhere on map to set your position if GPS is not available or unreliable.</p>
+        </section>
+
+        <AboutModal OnToggleAbout="OnAboutToggled" />
+
+        @if (ShowFavouritePicker)
+        {
+            <div class="favourite-picker">
+                <p>@FavouriteMessage</p>
+                <div class="favourite-choices">
+                    @for (var i = 0; i < 4; i++)
+                    {
+                        var index = i;
+                        <button type="button" class="favourite-choice" @onclick="() => OnChooseSlot.InvokeAsync(index)">
+                            Slot @(index + 1)
+                        </button>
+                    }
+                </div>
+
+                @if (ReplacementSlotIndex is { } replacementIndex)
+                {
+                    <div class="confirmation-actions">
+                        <button type="button" class="confirm-replacement" @onclick="OnConfirmReplacement">
+                            Replace slot @(replacementIndex + 1)
+                        </button>
+                        <button type="button" class="cancel-replacement" @onclick="OnCancelReplacement">
+                            Cancel
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (ShowHomeSetup)
+        {
+            <div class="home-setup-actions">
+                <button type="button" class="btn btn-primary" @onclick="OnOpenHomeSetup">
+                    Set home area
+                </button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public bool ShowMenu { get; set; }
+    [Parameter] public bool ShowFavouritePicker { get; set; }
+    [Parameter] public bool ShowHomeSetup { get; set; }
+    [Parameter] public int? ReplacementSlotIndex { get; set; }
+    [Parameter] public string? FavouriteMessage { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnOpenHomeSetup { get; set; }
+    [Parameter] public EventCallback<int> OnChooseSlot { get; set; }
+    [Parameter] public EventCallback OnConfirmReplacement { get; set; }
+    [Parameter] public EventCallback OnCancelReplacement { get; set; }
+
+    private async Task OnAboutToggled()
+    {
+        // State is managed internally by AboutModal
+    }
+}

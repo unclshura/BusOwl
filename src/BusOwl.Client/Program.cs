@@ -19,6 +19,7 @@ builder.Services.AddScoped<RouteCatalogueClient>();
 builder.Services.AddScoped<HomeClient>();
 builder.Services.AddScoped<BrowserFavouritesStore>();
 builder.Services.AddScoped<BrowserHomeStore>();
+builder.Services.AddSingleton<HomeApiState>();
 builder.Services.AddScoped<IMapInterop, MapInterop>();
 builder.Services.AddScoped<IBrowserLocation, BrowserLocation>();
 
