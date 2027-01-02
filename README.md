@@ -36,7 +36,7 @@ The solution is split into:
 | `tests\BusOwl.Api.Tests` | Provider parsing, route catalog and live vehicle service tests |
 | `tests\BusOwl.Domain.Tests` | Domain tests |
 
-More detail is in [`ARCHITECTURE.md`](ARCHITECTURE.md). Current implementation evidence and checks are tracked in [`doc\progress.md`](doc/progress.md).
+More detail is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Requirements
 
