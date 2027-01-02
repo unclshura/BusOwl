@@ -164,12 +164,12 @@ input:focus-visible {
 .bottom-status {
     position: absolute;
     z-index: 2;
-    left: 50%;
+    left: max(12px, env(safe-area-inset-left));
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px);
     display: grid;
-    width: min(440px, calc(100vw - 28px - 45px));
+    width: fit-content;
+    max-width: min(440px, calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)) - 45px));
     gap: 6px;
-    transform: translate(calc(-50% - 45px), 0);
 }
 
 .vehicle-status,
@@ -746,10 +746,7 @@ input:focus-visible {
     }
 
     .bottom-status {
-        left: 50%;
         bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
-        width: calc(100vw - 24px - 45px);
-        transform: translate(calc(-50% - 45px), 0);
     }
 }
 

@@ -121,4 +121,4 @@ Route catalogue and live-feed caches are process-local. With multiple API replic
 - No arrival predictions or prediction-based bus ordering are implemented; home mode matches TfL stop membership and uses geometric proximity to the ordered route stops to decide whether a bus is before home.
 - Availability and freshness depend on external TfL/BODS services, browser connectivity and permissions, and map tile delivery.
 - A route without current valid BODS records can correctly have no bus markers; the client does not generate substitute positions.
-- Production ingress, certificate, cluster Secret wiring, and browser/device-specific behavior are deployment concerns; consult [`doc\progress.md`](doc/progress.md) for what has and has not been verified.
+- Production ingress, certificate, cluster Secret wiring, and browser/device-specific behavior are deployment concerns.

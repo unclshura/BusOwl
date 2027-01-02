@@ -40,4 +40,3 @@ The SIRI-VM parser accepts TfL vehicle activities with a published route name, v
 - Conflicting or ambiguous direction evidence is omitted instead of guessed.
 - A route may have no live vehicles in a given snapshot; no simulated positions are generated.
 
-The implementation and verification history is in [`progress.md`](progress.md). Production ingress, credentials, provider availability and live route coverage must be verified in the target deployment environment.

@@ -8,7 +8,6 @@
 - Prefer same-origin HTTPS API calls in production and secure HttpOnly cookies for authenticated browser sessions.
 - Use deterministic sanitised fixtures for tests; never call live transport APIs from automated tests.
 - Preserve nullable reference types, cancellation-token flow and explicit error handling.
-- Update `doc\progress.md` with stage evidence and mark unverified browser/device checks explicitly.
 
 ## Repository skills
 
