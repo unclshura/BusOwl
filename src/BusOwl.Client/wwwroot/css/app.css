@@ -167,9 +167,9 @@ input:focus-visible {
     left: 50%;
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px);
     display: grid;
-    width: min(440px, calc(100vw - 28px));
+    width: min(440px, calc(100vw - 28px - 45px));
     gap: 6px;
-    transform: translate(calc(-50% + 45px), 0);
+    transform: translate(calc(-50% - 45px), 0);
 }
 
 .vehicle-status,
@@ -533,6 +533,84 @@ input:focus-visible {
     min-height: 44px;
 }
 
+.arrivals-panel {
+    max-height: min(70vh, 620px);
+    overflow: hidden;
+}
+
+.arrivals-message,
+.arrivals-error {
+    margin: 14px 0 2px;
+    color: #536779;
+    font-size: 0.88rem;
+}
+
+.arrivals-error {
+    color: #8c2f25;
+}
+
+.arrivals-table-scroll {
+    max-height: calc(min(70vh, 620px) - 72px);
+    overflow: auto;
+    margin-top: 10px;
+}
+
+.arrivals-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.arrivals-table th,
+.arrivals-table td {
+    padding: 8px 6px;
+    border-bottom: 1px solid #e4ebf0;
+}
+
+.arrivals-table tbody tr {
+    cursor: pointer;
+}
+
+.arrivals-table tbody tr:hover {
+    background: #f6fafc;
+}
+
+.arrivals-table tbody tr:focus-visible {
+    outline: 3px solid #ffbf47;
+    outline-offset: -3px;
+}
+
+.arrivals-table tbody td {
+    border-bottom: 5px solid var(--arrival-route-color);
+}
+
+.arrivals-table th {
+    position: sticky;
+    top: 0;
+    background: #ffffff;
+    color: #536779;
+    font-size: 0.78rem;
+}
+
+.arrival-route {
+    display: block;
+    color: var(--arrival-route-color);
+    font-weight: 750;
+}
+
+.arrival-destination {
+    display: block;
+    max-width: 240px;
+    margin-top: 2px;
+    color: #536779;
+    font-size: 0.75rem;
+}
+
+.arrival-time {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
 .user-location-marker {
     width: 20px;
     height: 20px;
@@ -670,8 +748,8 @@ input:focus-visible {
     .bottom-status {
         left: 50%;
         bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
-        width: calc(100vw - 24px);
-        transform: translateX(-50%);
+        width: calc(100vw - 24px - 45px);
+        transform: translate(calc(-50% - 45px), 0);
     }
 }
 

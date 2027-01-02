@@ -14,6 +14,14 @@ public sealed record StopSearchResponseDto(
     int RadiusMeters,
     IReadOnlyList<BusStopDto> Stops);
 
+public sealed record StopArrivalDto(
+    string RouteId,
+    string RouteName,
+    string Destination,
+    string Direction,
+    DateTimeOffset? ExpectedArrival,
+    int? TimeToStationSeconds);
+
 public sealed record HomeViewDto(
     double CurrentLatitude,
     double CurrentLongitude,

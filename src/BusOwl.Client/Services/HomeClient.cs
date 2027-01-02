@@ -22,6 +22,17 @@ public sealed class HomeClient(HttpClient httpClient)
                ?? throw new JsonException("The stop search endpoint returned no response body.");
     }
 
+    public async Task<IReadOnlyList<StopArrivalDto>> GetStopArrivalsAsync(
+        string stopId,
+        CancellationToken cancellationToken = default)
+    {
+        var arrivals = await httpClient.GetFromJsonAsync<List<StopArrivalDto>>(
+            $"api/stops/{Uri.EscapeDataString(stopId)}/arrivals",
+            cancellationToken);
+        return arrivals
+               ?? throw new JsonException("The stop arrivals endpoint returned no response body.");
+    }
+
     public async Task<HomeViewDto> GetHomeViewAsync(
         double currentLatitude,
         double currentLongitude,

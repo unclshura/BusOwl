@@ -148,6 +148,31 @@ public sealed class HealthEndpointTests
     }
 
     [TestMethod]
+    public async Task StopArrivalsEndpointReturnsPredictionsAndRejectsInvalidStopIds()
+    {
+        await using var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IStopArrivalClient>();
+                    services.AddSingleton<IStopArrivalClient>(new StubStopArrivalClient());
+                });
+            });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/stops/STOP-1/arrivals");
+        var body = await response.Content.ReadAsStringAsync();
+        using var invalid = await client.GetAsync($"/api/stops/{new string('x', 41)}/arrivals");
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        StringAssert.Contains(body, "\"routeId\":\"42\"");
+        StringAssert.Contains(body, "\"direction\":\"inbound\"");
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [TestMethod]
     public async Task HomeEndpointReturnsHomeViewAndRejectsInvalidParameters()
     {
         var stub = new StubHomeRouteService();
@@ -192,6 +217,23 @@ public sealed class HealthEndpointTests
                     longitude,
                     12.5,
                     ["42"])
+            ]);
+    }
+
+    private sealed class StubStopArrivalClient : IStopArrivalClient
+    {
+        public Task<IReadOnlyList<StopArrivalDto>> GetArrivalsAsync(
+            string stopId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<StopArrivalDto>>(
+            [
+                new StopArrivalDto(
+                    "42",
+                    "42",
+                    "East Dulwich",
+                    "inbound",
+                    new DateTimeOffset(2026, 12, 20, 12, 5, 0, TimeSpan.Zero),
+                    60)
             ]);
     }
 

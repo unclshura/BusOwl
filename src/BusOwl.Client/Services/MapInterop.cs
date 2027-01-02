@@ -9,6 +9,7 @@ public interface IMapInterop
         string containerId,
         Func<string, Task> onStatusChanged,
         Func<double, double, Task> onMapPicked,
+        Func<string, string, Task> onStopSelected,
         Func<bool, Task> onTileStatusChanged,
         CancellationToken cancellationToken = default);
 
@@ -67,6 +68,13 @@ public sealed class MapPickCallback(Func<double, double, Task> onMapPicked)
         onMapPicked(latitude, longitude);
 }
 
+public sealed class MapStopSelectionCallback(Func<string, string, Task> onStopSelected)
+{
+    [JSInvokable]
+    public Task OnStopSelected(string stopId, string name) =>
+        onStopSelected(stopId, name);
+}
+
 public sealed class MapTileStatusCallback(Func<bool, Task> onTileStatusChanged)
 {
     [JSInvokable]
@@ -79,12 +87,14 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
     private IJSObjectReference? _module;
     private DotNetObjectReference<MapStatusCallback>? _statusCallback;
     private DotNetObjectReference<MapPickCallback>? _pickCallback;
+    private DotNetObjectReference<MapStopSelectionCallback>? _stopSelectionCallback;
     private DotNetObjectReference<MapTileStatusCallback>? _tileStatusCallback;
 
     public async ValueTask InitialiseAsync(
         string containerId,
         Func<string, Task> onStatusChanged,
         Func<double, double, Task> onMapPicked,
+        Func<string, string, Task> onStopSelected,
         Func<bool, Task> onTileStatusChanged,
         CancellationToken cancellationToken = default)
     {
@@ -96,6 +106,8 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
                 "./js/mapInterop.js");
             _statusCallback = DotNetObjectReference.Create(new MapStatusCallback(onStatusChanged));
             _pickCallback = DotNetObjectReference.Create(new MapPickCallback(onMapPicked));
+            _stopSelectionCallback = DotNetObjectReference.Create(
+                new MapStopSelectionCallback(onStopSelected));
             _tileStatusCallback = DotNetObjectReference.Create(
                 new MapTileStatusCallback(onTileStatusChanged));
 
@@ -105,6 +117,7 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
                 containerId,
                 _statusCallback,
                 _pickCallback,
+                _stopSelectionCallback,
                 _tileStatusCallback);
         }
         catch (JSException)
@@ -288,6 +301,7 @@ public sealed class MapInterop(IJSRuntime jsRuntime) : IMapInterop, IAsyncDispos
 
         _statusCallback?.Dispose();
         _pickCallback?.Dispose();
+        _stopSelectionCallback?.Dispose();
         _tileStatusCallback?.Dispose();
     }
 }

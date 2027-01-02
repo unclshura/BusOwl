@@ -44,6 +44,12 @@ builder.Services.AddHttpClient<IStopCatalogClient, TflStopCatalogClient>(client 
         client.Timeout = TimeSpan.FromSeconds(10);
     })
     .RemoveAllLoggers();
+builder.Services.AddHttpClient<IStopArrivalClient, TflStopArrivalClient>(client =>
+    {
+        client.BaseAddress = new Uri("https://api.tfl.gov.uk/");
+        client.Timeout = TimeSpan.FromSeconds(10);
+    })
+    .RemoveAllLoggers();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<BusOwlMetrics>();
 builder.Services.AddSingleton<IBodsVehicleFeedClient, BodsSiriClient>();
@@ -185,6 +191,21 @@ app.MapGet(
             longitude,
             radiusMeters,
             stops));
+    });
+
+app.MapGet(
+    "/api/stops/{stopId}/arrivals",
+    async (
+        string stopId,
+        IStopArrivalClient stopArrivalClient,
+        CancellationToken cancellationToken) =>
+    {
+        if (string.IsNullOrWhiteSpace(stopId) || stopId.Length > 40)
+        {
+            return Results.BadRequest();
+        }
+
+        return Results.Ok(await stopArrivalClient.GetArrivalsAsync(stopId, cancellationToken));
     });
 
 app.MapGet(

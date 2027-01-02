@@ -20,6 +20,7 @@ public sealed class BusOwlMetrics : IDisposable
     public const string TflRouteSearchOperation = "route_search";
     public const string TflRouteDetailsOperation = "route_details";
     public const string TflStopSearchOperation = "stop_search";
+    public const string TflStopArrivalsOperation = "stop_arrivals";
 
     private readonly Meter _meter;
     private readonly Counter<long> _bodsFeedRefresh;

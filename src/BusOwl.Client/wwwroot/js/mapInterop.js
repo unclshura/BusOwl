@@ -4,7 +4,7 @@ const styleUrl = "https://tiles.openfreemap.org/styles/liberty";
 const workerUrl = new URL("../lib/maplibre-gl/maplibre-gl-worker.mjs", import.meta.url);
 const routePadding = { top: 150, right: 36, bottom: 170, left: 36 };
 const vehicleMovementDurationMs = 2_000;
-const homeRouteColors = ["#1769aa", "#c2410c", "#15803d", "#7e22ce", "#b91c1c", "#0f766e", "#a21caf", "#4d7c0f"];
+const routeColors = ["#1769aa", "#c2410c", "#15803d", "#7e22ce", "#b91c1c", "#0f766e", "#a21caf", "#4d7c0f"];
 const appSourceIds = new Set([
     "route-line",
     "route-stops",
@@ -23,6 +23,7 @@ let routeData;
 let activeVariantId = "inbound";
 let statusCallback;
 let pickCallback;
+let stopSelectionCallback;
 let tileStatusCallback;
 let tileWarningActive = false;
 let locationMarker;
@@ -36,13 +37,19 @@ let pickerData;
 let lastPickerFlyKey;
 const vehicleMarkers = new Map();
 
-export async function initialise(containerId, onStatusChanged, onMapPicked, onTileStatusChanged) {
+export async function initialise(
+    containerId,
+    onStatusChanged,
+    onMapPicked,
+    onStopSelected,
+    onTileStatusChanged) {
     if (map) {
         return;
     }
 
     statusCallback = onStatusChanged;
     pickCallback = onMapPicked;
+    stopSelectionCallback = onStopSelected;
     tileStatusCallback = onTileStatusChanged;
     tileWarningActive = false;
     setWorkerUrl(workerUrl.href);
@@ -68,30 +75,40 @@ export async function initialise(containerId, onStatusChanged, onMapPicked, onTi
             }
         });
         map.on("click", event => {
-            if (!homePickerActive && !homeSearchActive) {
+            const stopLayers = [
+                "picker-stop-circles",
+                "picker-stop-labels",
+                "home-stop-circles",
+                "home-stop-labels",
+                "route-stop-circles",
+                "route-stop-labels"
+            ].filter(layerId => map.getLayer(layerId));
+            const stopFeature = stopLayers.length > 0
+                ? map.queryRenderedFeatures(event.point, { layers: stopLayers })[0]
+                : undefined;
+            if (stopFeature && !homePickerActive && !homeSearchActive) {
+                selectStop(stopFeature);
+                return;
+            }
+
+            if (homePickerActive || homeSearchActive) {
+                const { lat, lng } = event.lngLat;
+                if (homePickerActive) {
+                    pickerData = {
+                        latitude: lat,
+                        longitude: lng,
+                        radiusMeters: pickerData?.radiusMeters ?? 250,
+                        stops: []
+                    };
+                    lastPickerFlyKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+                    applyPickerData();
+                }
+
+                pickCallback?.invokeMethodAsync("OnMapPicked", lat, lng);
                 return;
             }
 
             const { lat, lng } = event.lngLat;
-            if (homePickerActive) {
-                if (map.queryRenderedFeatures(event.point, { layers: ["picker-stop-circles"] }).length > 0) {
-                    return;
-                }
-
-                pickerData = {
-                    latitude: lat,
-                    longitude: lng,
-                    radiusMeters: pickerData?.radiusMeters ?? 250,
-                    stops: []
-                };
-                lastPickerFlyKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
-                applyPickerData();
-            } else if (map.queryRenderedFeatures(
-                event.point,
-                { layers: ["home-stop-circles"] }).length > 0) {
-                return;
-            }
-
             pickCallback?.invokeMethodAsync("OnMapPicked", lat, lng);
         });
         map.on("error", event => {
@@ -147,7 +164,11 @@ export function setRoute(route, variantId) {
 
     map.getSource("route-line").setData({
         type: "Feature",
-        properties: { routeId: routeData.routeId, direction: variant.direction },
+        properties: {
+            routeId: routeData.routeId,
+            direction: variant.direction,
+            color: getRouteColor(routeData.routeId)
+        },
         geometry: { type: "MultiLineString", coordinates: getVariantGeometry(variant) }
     });
 
@@ -155,7 +176,12 @@ export function setRoute(route, variantId) {
         type: "FeatureCollection",
         features: variant.stops.map(stop => ({
             type: "Feature",
-            properties: { id: stop.id, name: stop.name, sequence: stop.sequence },
+            properties: {
+                id: stop.stopId ?? stop.id,
+                name: stop.name,
+                sequence: stop.sequence,
+                color: getRouteColor(routeData.routeId)
+            },
             geometry: { type: "Point", coordinates: [stop.longitude, stop.latitude] }
         }))
     });
@@ -272,6 +298,16 @@ function getVariantGeometry(variant) {
             Array.isArray(coordinate) &&
             Number.isFinite(coordinate[0]) &&
             Number.isFinite(coordinate[1])));
+}
+
+function getRouteColor(routeId) {
+    let hash = 2166136261;
+    for (let index = 0; index < routeId.length; index += 1) {
+        hash ^= routeId.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+
+    return routeColors[(hash >>> 0) % routeColors.length];
 }
 
 export function setVehicles(vehicles, selectedVariantId) {
@@ -422,7 +458,7 @@ function addRouteLayers() {
         type: "line",
         source: "route-line",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#1769aa", "line-width": 5 }
+        paint: { "line-color": ["get", "color"], "line-width": 5 }
     });
     map.addSource("route-stops", {
         type: "geojson",
@@ -435,7 +471,7 @@ function addRouteLayers() {
         paint: {
             "circle-radius": 4,
             "circle-color": "#ffffff",
-            "circle-stroke-color": "#1769aa",
+            "circle-stroke-color": ["get", "color"],
             "circle-stroke-width": 2
         }
     });
@@ -456,22 +492,6 @@ function addRouteLayers() {
             "text-halo-color": "#ffffff",
             "text-halo-width": 1.5
         }
-    });
-    map.on("click", "route-stop-circles", event => {
-        if (homePickerActive) {
-            return;
-        }
-
-        const feature = event.features?.[0];
-        if (!feature) {
-            return;
-        }
-
-        const coordinates = feature.geometry.coordinates.slice();
-        new Popup()
-            .setLngLat(coordinates)
-            .setText(`${feature.properties.sequence}. ${feature.properties.name}`)
-            .addTo(map);
     });
 }
 
@@ -614,8 +634,6 @@ function addHomeLayers() {
             "circle-stroke-width": 2
         }
     });
-    map.on("click", "home-stop-circles", event => showStopPopup(event));
-    map.on("click", "picker-stop-circles", event => showStopPopup(event));
 }
 
 function applyHomeViewData(fit) {
@@ -635,8 +653,8 @@ function applyHomeViewData(fit) {
     } = homeViewData;
     const routeFeatures = [];
     const boundsCoordinates = [];
-    routes.forEach((route, routeIndex) => {
-        const color = homeRouteColors[routeIndex % homeRouteColors.length];
+    routes.forEach(route => {
+        const color = getRouteColor(route.routeId);
         for (const variant of route.variants ?? []) {
             const lines = getVariantGeometry(variant);
             const coordinates = lines.flat(1);
@@ -796,21 +814,25 @@ function createCirclePolygon(latitude, longitude, radiusMeters) {
     return { type: "Polygon", coordinates: [ring] };
 }
 
-function showStopPopup(event) {
-    const feature = event.features?.[0];
+function selectStop(feature) {
+    if (homePickerActive) {
+        return;
+    }
+
     if (!feature) {
         return;
     }
 
-    const coordinates = feature.geometry.coordinates.slice();
-    const lines = feature.properties.lines;
-    const text = lines
-        ? `${feature.properties.name}\nRoutes: ${lines}`
-        : feature.properties.name;
-    new Popup()
-        .setLngLat(coordinates)
-        .setText(text)
-        .addTo(map);
+    const stopId = feature.properties?.id;
+    const name = feature.properties?.name;
+    if (typeof stopId === "string" && stopId && typeof name === "string" && name) {
+        const callback = stopSelectionCallback?.invokeMethodAsync(
+            "OnStopSelected",
+            stopId,
+            name);
+        callback?.catch(error => notifyStatus(
+            error instanceof Error ? error.message : "The departures panel could not be opened."));
+    }
 }
 
 function createVehicleMarkerElement(vehicle, selectedVariantId) {

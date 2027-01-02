@@ -1,0 +1,140 @@
+@using BusOwl.Contracts
+
+<section class="floating-panel arrivals-panel" role="dialog" aria-modal="false"
+         aria-labelledby="stop-arrivals-title">
+    <div class="panel-heading">
+        <h2 id="stop-arrivals-title">@StopName departures</h2>
+        <button class="panel-close" type="button" aria-label="Close departures"
+                @onclick="OnClose">
+            Close
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage) && Arrivals.Count == 0)
+    {
+        <p class="arrivals-error" role="alert">@ErrorMessage</p>
+    }
+    else if (IsLoading && Arrivals.Count == 0)
+    {
+        <p class="arrivals-message" role="status">Loading live departures…</p>
+    }
+    else if (Arrivals.Count == 0)
+    {
+        <p class="arrivals-message" role="status">No buses are currently expected.</p>
+    }
+    else
+    {
+        <div class="arrivals-table-scroll">
+            @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+            {
+                <p class="arrivals-error" role="alert">@ErrorMessage</p>
+            }
+            <table class="arrivals-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Bus</th>
+                        <th scope="col">Arrival</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var arrival in Arrivals)
+                    {
+                        <tr @key="arrival"
+                            class="arrival-row"
+                            role="button"
+                            tabindex="0"
+                            style="@GetRouteStyle(arrival.RouteId)"
+                            aria-label="Show Route @arrival.RouteName towards @arrival.Destination, @GetArrivalLabel(arrival)"
+                            @onclick="() => OnSelectArrival.InvokeAsync(arrival)"
+                            @onkeydown="eventArgs => HandleArrivalKeyDownAsync(eventArgs, arrival)">
+                            <td>
+                                <span class="arrival-route">
+                                    @arrival.RouteName
+                                </span>
+                                <span class="arrival-destination">towards @arrival.Destination</span>
+                            </td>
+                            <td class="arrival-time">@GetArrivalLabel(arrival)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly string[] RouteColors =
+    [
+        "#1769aa", "#c2410c", "#15803d", "#7e22ce",
+        "#b91c1c", "#0f766e", "#a21caf", "#4d7c0f"
+    ];
+
+    [Parameter, EditorRequired]
+    public string StopName { get; set; } = string.Empty;
+
+    [Parameter]
+    public IReadOnlyList<StopArrivalDto> Arrivals { get; set; } = [];
+
+    [Parameter]
+    public bool IsLoading { get; set; }
+
+    [Parameter]
+    public string? ErrorMessage { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback<StopArrivalDto> OnSelectArrival { get; set; }
+
+    private string GetRouteStyle(string routeId)
+    {
+        var hash = 2166136261u;
+        foreach (var character in routeId)
+        {
+            hash ^= character;
+            hash = unchecked(hash * 16777619u);
+        }
+
+        var colorIndex = (int)(hash % (uint)RouteColors.Length);
+        return $"--arrival-route-color:{RouteColors[colorIndex]}";
+    }
+
+    private static string GetArrivalLabel(StopArrivalDto arrival)
+    {
+        var secondsToArrival = arrival.TimeToStationSeconds ??
+            (arrival.ExpectedArrival is { } expectedArrival
+                ? (int)Math.Max(
+                    0,
+                    Math.Ceiling((expectedArrival - DateTimeOffset.Now).TotalSeconds))
+                : null);
+        if (secondsToArrival is not { } seconds)
+        {
+            return "Time unavailable";
+        }
+
+        if (seconds <= 60)
+        {
+            return "Due";
+        }
+
+        var minutes = (int)Math.Ceiling(seconds / 60d);
+        if (minutes < 60)
+        {
+            return minutes == 1 ? "in 1 min" : $"in {minutes} min";
+        }
+
+        var hours = minutes / 60;
+        var remainingMinutes = minutes % 60;
+        return remainingMinutes == 0
+            ? $"in {hours} hr"
+            : $"in {hours} hr {remainingMinutes} min";
+    }
+
+    private Task HandleArrivalKeyDownAsync(
+        KeyboardEventArgs eventArgs,
+        StopArrivalDto arrival) =>
+        eventArgs.Key is "Enter" or " " or "Space"
+            ? OnSelectArrival.InvokeAsync(arrival)
+            : Task.CompletedTask;
+}
